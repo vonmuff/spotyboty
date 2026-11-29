@@ -17,7 +17,7 @@ from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
 from bot.config import DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY
-from services.cache import write_optimized_cover, optimize_existing_cover_file
+from services.cache import alias_cached_cover, write_optimized_cover, optimize_existing_cover_file
 
 logger = logging.getLogger(__name__)
 
@@ -947,6 +947,26 @@ async def get_cover(request):
     if os.path.exists(cover_path):
         _checked_covers.add(cover_path)
         return web.FileResponse(cover_path, headers={"Cache-Control": "public, max-age=21600, immutable"})
+
+    # Фоллбэк для треков, добавленных из кэша под новым Telegram file_id (без ID3 APIC внутри MP3)
+    try:
+        async with aiosqlite.connect(DB_PATH) as conn:
+            async with conn.execute(
+                "SELECT title, performer FROM playlist WHERE file_id = ? LIMIT 1",
+                (file_id,),
+            ) as cur:
+                meta_row = await cur.fetchone()
+            if meta_row and meta_row[0]:
+                async with conn.execute(
+                    "SELECT file_id FROM tracks WHERE LOWER(title) = LOWER(?) AND LOWER(COALESCE(performer, '')) = LOWER(?)",
+                    (meta_row[0], meta_row[1] or ""),
+                ) as cur:
+                    for (other_fid,) in await cur.fetchall():
+                        if alias_cached_cover(other_fid, file_id):
+                            _checked_covers.add(cover_path)
+                            return web.FileResponse(cover_path, headers={"Cache-Control": "public, max-age=21600, immutable"})
+    except Exception:
+        pass
          
     return web.Response(status=404)
 

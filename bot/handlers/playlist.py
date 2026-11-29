@@ -1,8 +1,11 @@
+import io
+import os
 import aiosqlite
 from aiogram import F, Router, types
 
 from bot.config import DB_PATH
 from bot.keyboards import get_playlist_keyboard
+from services.cache import alias_cached_cover, get_cover_path, write_optimized_cover
 from web.server import notify_user_playlist_updated
 
 router = Router()
@@ -28,6 +31,29 @@ async def cq_add_to_pl(callback: types.CallbackQuery):
                 (title, performer, file_id),
             )
         await conn.commit()
+
+        # Если обложка ещё не сохранена под этот file_id — подтягиваем из кэша tracks или из thumbnail сообщения
+        cover_path = get_cover_path(file_id)
+        if not (os.path.isfile(cover_path) and os.path.getsize(cover_path) > 0):
+            aliased = False
+            if title:
+                async with conn.execute(
+                    "SELECT file_id FROM tracks WHERE LOWER(title) = LOWER(?) AND LOWER(COALESCE(performer, '')) = LOWER(?)",
+                    (title, performer or ""),
+                ) as cur:
+                    for (cached_fid,) in await cur.fetchall():
+                        if alias_cached_cover(cached_fid, file_id):
+                            aliased = True
+                            break
+            if not aliased and audio.thumbnail:
+                try:
+                    buf = io.BytesIO()
+                    await callback.bot.download(audio.thumbnail.file_id, destination=buf)
+                    raw_thumb = buf.getvalue()
+                    if raw_thumb:
+                        write_optimized_cover(cover_path, raw_thumb)
+                except Exception:
+                    pass
 
     notify_user_playlist_updated(user_id, action="added", file_id=file_id)
     await callback.answer("✅ Добавлено в плейлист!")

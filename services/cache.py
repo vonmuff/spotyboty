@@ -134,6 +134,31 @@ def optimize_existing_cover_file(cover_path: str) -> None:
         pass
 
 
+def get_cover_path(file_id: str) -> str:
+    safe_hash = hashlib.md5(file_id.encode("utf-8")).hexdigest()
+    return os.path.join(COVERS_DIR, f"{safe_hash}.jpg")
+
+
+def alias_cached_cover(src_file_id: str, dst_file_id: str) -> bool:
+    """Копирует готовую обложку из src_file_id под dst_file_id (когда Telegram выдаёт новый file_id при отправке кэша)."""
+    if not src_file_id or not dst_file_id or src_file_id == dst_file_id:
+        return False
+    os.makedirs(COVERS_DIR, exist_ok=True)
+    dst_path = get_cover_path(dst_file_id)
+    if os.path.isfile(dst_path) and os.path.getsize(dst_path) > 0:
+        return True
+    src_path = get_cover_path(src_file_id)
+    if not os.path.isfile(src_path) or os.path.getsize(src_path) == 0:
+        return False
+    try:
+        tmp_path = f"{dst_path}.tmp.{os.getpid()}"
+        shutil.copy2(src_path, tmp_path)
+        os.replace(tmp_path, dst_path)
+        return True
+    except OSError:
+        return False
+
+
 def remove_cached_cover(file_id: str) -> None:
     if not file_id:
         return

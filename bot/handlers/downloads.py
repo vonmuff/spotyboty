@@ -23,6 +23,7 @@ from bot.database import log_request
 from bot.keyboards import get_playlist_keyboard
 from services.cache import (
     DOWNLOAD_SEMAPHORE,
+    alias_cached_cover,
     build_spotdl_cmd,
     find_blacklisted_artist,
     find_cached_track,
@@ -103,11 +104,13 @@ async def process_and_send_download(
 
     if cached_file_id:
         markup = await get_playlist_keyboard(user_id, cached_file_id)
-        await target_message.answer_audio(
+        sent_cached = await target_message.answer_audio(
             audio=cached_file_id,
             caption="⚡️ Моментально из кэша",
             reply_markup=markup,
         )
+        if sent_cached.audio and sent_cached.audio.file_id != cached_file_id:
+            alias_cached_cover(cached_file_id, sent_cached.audio.file_id)
         if existing_status_msg:
             try:
                 await existing_status_msg.delete()
@@ -139,11 +142,13 @@ async def process_and_send_download(
 
         if cached_file_id:
             markup = await get_playlist_keyboard(user_id, cached_file_id)
-            await target_message.answer_audio(
+            sent_cached = await target_message.answer_audio(
                 audio=cached_file_id,
                 caption="⚡️ Моментально из кэша",
                 reply_markup=markup,
             )
+            if sent_cached.audio and sent_cached.audio.file_id != cached_file_id:
+                alias_cached_cover(cached_file_id, sent_cached.audio.file_id)
             try:
                 await status_msg.delete()
             except Exception:
@@ -435,11 +440,13 @@ async def process_direct_url_download(
 
     if cached_file_id:
         markup = await get_playlist_keyboard(user_id, cached_file_id)
-        await target_message.answer_audio(
+        sent_cached = await target_message.answer_audio(
             audio=cached_file_id,
             caption="⚡️ Моментально из кэша",
             reply_markup=markup,
         )
+        if sent_cached.audio and sent_cached.audio.file_id != cached_file_id:
+            alias_cached_cover(cached_file_id, sent_cached.audio.file_id)
         return
 
     label = "YouTube" if source_name == "youtube" else "SoundCloud"
