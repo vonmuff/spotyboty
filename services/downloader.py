@@ -335,7 +335,7 @@ def download_track_fast_sync(
         "http_chunk_size": 1048576,
         "socket_timeout": 15,
         "retries": 2,
-        "js_runtimes": {"quickjs": {}},
+        "js_runtimes": {"node": {}},
     }
     if cookies_path and os.path.isfile(cookies_path):
         base_opts["cookiefile"] = cookies_path
@@ -494,7 +494,7 @@ def download_direct_url_sync(
         "cachedir": YTDLP_CACHE_DIR,
         "concurrent_fragment_downloads": 4,
         "http_chunk_size": 1048576,
-        "js_runtimes": {"quickjs": {}},
+        "js_runtimes": {"node": {}},
         "socket_timeout": 15,
         "retries": 2,
         "max_filesize": 48 * 1024 * 1024,
