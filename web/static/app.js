@@ -2989,7 +2989,7 @@ function flushListenSession(keepalive = false) {
     listenSession = { fileId: null, accumSec: 0, lastResumeAt: null, duration: 0 };
     if (!fileId || !initData) return;
 
-    const minThreshold = duration > 0 && duration < 35 ? Math.max(5, duration * 0.4) : 15;
+    const minThreshold = duration > 0 && duration < 60 ? Math.max(10, duration * 0.5) : 30;
     if (accumSec < minThreshold) return;
 
     const track = allTracks.find(t => t.file_id === fileId);
@@ -3021,7 +3021,7 @@ function renderStatsContent(data) {
     if (!data || data.total_plays === 0) {
         statsBody.innerHTML = `
             <div class="stats-empty">
-                Послушайте пару треков (от 15 секунд),<br>и здесь появится ваша персональная статистика ✨
+                Послушайте пару треков (от 30 секунд),<br>и здесь появится ваша персональная статистика ✨
             </div>
         `;
         return;
