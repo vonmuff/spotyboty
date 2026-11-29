@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil
 import subprocess
 import time
 from typing import Callable, Optional
@@ -19,6 +20,8 @@ from services.cache import write_optimized_cover
 logger = logging.getLogger(__name__)
 YTDLP_CACHE_DIR = os.path.join(DATA_DIR, "ytdlp_cache")
 os.makedirs(YTDLP_CACHE_DIR, exist_ok=True)
+HAS_ARIA2C = bool(shutil.which("aria2c"))
+ARIA2C_ARGS = ["-x", "4", "-s", "4", "-k", "1M", "--file-allocation=none", "--console-log-level=error", "--summary-interval=0"]
 
 _ytm_client: Optional[YTMusic] = None
 
@@ -336,6 +339,9 @@ def download_track_fast_sync(
         "retries": 2,
         "js_runtimes": {"node": {}},
     }
+    if HAS_ARIA2C:
+        base_opts["external_downloader"] = {"https": "aria2c", "http": "aria2c"}
+        base_opts["external_downloader_args"] = {"aria2c": ARIA2C_ARGS}
     if cookies_path and os.path.isfile(cookies_path):
         base_opts["cookiefile"] = cookies_path
 
@@ -438,6 +444,9 @@ def inspect_direct_url_sync(
         "cachedir": YTDLP_CACHE_DIR,
         "socket_timeout": 15,
     }
+    if HAS_ARIA2C:
+        ydl_opts["external_downloader"] = {"https": "aria2c", "http": "aria2c"}
+        ydl_opts["external_downloader_args"] = {"aria2c": ARIA2C_ARGS}
     if cookies_path and os.path.isfile(cookies_path):
         ydl_opts["cookiefile"] = cookies_path
 
@@ -497,6 +506,9 @@ def download_direct_url_sync(
         "retries": 2,
         "max_filesize": 48 * 1024 * 1024,
     }
+    if HAS_ARIA2C:
+        ydl_opts["external_downloader"] = {"https": "aria2c", "http": "aria2c"}
+        ydl_opts["external_downloader_args"] = {"aria2c": ARIA2C_ARGS}
     if cookies_path and os.path.isfile(cookies_path):
         ydl_opts["cookiefile"] = cookies_path
 
