@@ -864,7 +864,32 @@ function endSettingsSwipe() {
 settingsSheet.addEventListener('touchend', endSettingsSwipe);
 settingsSheet.addEventListener('touchcancel', endSettingsSwipe);
 
-// Two-finger touchpad vertical swipe on PC to close settings sheet (at top/on header/outside sheet)
+// Автоопределение тачпада (natural scrolling) vs колёсика мыши (классический скролл)
+let _wheelGestureDevice = null;
+let _wheelGestureDeviceAt = 0;
+
+function getWheelGesture(e) {
+    const now = Date.now();
+    if (now - _wheelGestureDeviceAt > 260) {
+        _wheelGestureDevice = null;
+    }
+    _wheelGestureDeviceAt = now;
+
+    const absY = Math.abs(e.deltaY);
+    const looksTouchpad = e.deltaMode === 0 && (absY < 40 || !Number.isInteger(e.deltaY) || e.deltaX !== 0);
+    if (looksTouchpad) {
+        _wheelGestureDevice = 'touchpad';
+    } else if (!_wheelGestureDevice) {
+        _wheelGestureDevice = 'mouse';
+    }
+
+    const isTouchpad = _wheelGestureDevice === 'touchpad';
+    const isDown = isTouchpad ? (e.deltaY < 0) : (e.deltaY > 0);
+    const isUp = isTouchpad ? (e.deltaY > 0) : (e.deltaY < 0);
+    return { isTouchpad, isDown, isUp };
+}
+
+// Two-finger touchpad / mouse wheel vertical gesture on PC to close settings sheet
 let settingsWheelAccumY = 0;
 let settingsWheelResetTimer = null;
 let settingsLastScrollAt = 0;
@@ -883,16 +908,19 @@ settingsBackdrop.addEventListener('wheel', (e) => {
     const absY = Math.abs(e.deltaY);
     if (absY < 4 || absY <= absX * 1.35) return;
 
+    const { isTouchpad, isDown } = getWheelGesture(e);
     const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
     const canScroll = settingsSheet.scrollHeight > settingsSheet.clientHeight + 2;
-    const atBottom = settingsSheet.scrollTop + settingsSheet.clientHeight >= settingsSheet.scrollHeight - 2;
+    const atEdge = isTouchpad
+        ? (settingsSheet.scrollTop <= 1)
+        : (settingsSheet.scrollTop + settingsSheet.clientHeight >= settingsSheet.scrollHeight - 2);
 
-    // Закрываем колёсиком ВНИЗ (deltaY > 0): за шапку/ручку, вне шторки, если нет скролла или в самом низу списка.
-    if (e.deltaY <= 0) {
+    // Закрываем свайпом ВНИЗ на тачпаде или колёсиком ВНИЗ на мышке
+    if (!isDown) {
         settingsWheelAccumY = 0;
         return;
     }
-    if (insideSheet && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - settingsLastScrollAt) < 380)) {
+    if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - settingsLastScrollAt) < 380)) {
         settingsWheelAccumY = 0;
         return;
     }
@@ -1739,12 +1767,13 @@ window.addEventListener('wheel', (e) => {
         e.preventDefault();
     }
 
-    // 1) Вертикальный скролл колёсиком:
-    //    - в полноэкранном плеере: колёсико ВНИЗ (deltaY > 0) -> свернуть плеер
-    //    - на мини-плеере внизу: колёсико ВВЕРХ (deltaY < 0) -> развернуть плеер
+    // 1) Вертикальный жест (тачпад двумя пальцами или колёсико мыши):
+    //    - в полноэкранном плеере: жест ВНИЗ -> свернуть плеер
+    //    - на мини-плеере внизу: жест ВВЕРХ -> развернуть плеер
     const onMiniPlayer = !isFullPlayerOpen && Boolean(e.target.closest('.player-bar')) && Boolean(currentFileId);
     if ((isFullPlayerOpen || onMiniPlayer) && absY >= 4 && absY > absX * 1.35) {
-        const validDir = isFullPlayerOpen ? (e.deltaY > 0) : (e.deltaY < 0);
+        const { isDown, isUp } = getWheelGesture(e);
+        const validDir = isFullPlayerOpen ? isDown : isUp;
         if (!validDir) {
             wheelAccumY = 0;
             return;
@@ -3158,16 +3187,19 @@ statsBackdrop.addEventListener('wheel', (e) => {
     const absY = Math.abs(e.deltaY);
     if (absY < 4 || absY <= absX * 1.35) return;
 
+    const { isTouchpad, isDown } = getWheelGesture(e);
     const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
     const canScroll = statsSheet.scrollHeight > statsSheet.clientHeight + 2;
-    const atBottom = statsSheet.scrollTop + statsSheet.clientHeight >= statsSheet.scrollHeight - 2;
+    const atEdge = isTouchpad
+        ? (statsSheet.scrollTop <= 1)
+        : (statsSheet.scrollTop + statsSheet.clientHeight >= statsSheet.scrollHeight - 2);
 
-    // Закрываем колёсиком ВНИЗ (deltaY > 0): за шапку/ручку, вне шторки, если нет скролла или в самом низу.
-    if (e.deltaY <= 0) {
+    // Закрываем свайпом ВНИЗ на тачпаде или колёсиком ВНИЗ на мышке
+    if (!isDown) {
         statsWheelAccumY = 0;
         return;
     }
-    if (insideSheet && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - statsLastScrollAt) < 380)) {
+    if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - statsLastScrollAt) < 380)) {
         statsWheelAccumY = 0;
         return;
     }
@@ -5028,16 +5060,21 @@ if (roomBackdrop) {
         const absY = Math.abs(e.deltaY);
         if (absY < 4 || absY <= absX * 1.35) return;
 
+        const { isTouchpad, isDown } = getWheelGesture(e);
         const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
         const canScroll = roomSheet ? roomSheet.scrollHeight > roomSheet.clientHeight + 2 : false;
-        const atBottom = roomSheet ? (roomSheet.scrollTop + roomSheet.clientHeight >= roomSheet.scrollHeight - 2) : true;
+        const atEdge = roomSheet
+            ? (isTouchpad
+                ? (roomSheet.scrollTop <= 1)
+                : (roomSheet.scrollTop + roomSheet.clientHeight >= roomSheet.scrollHeight - 2))
+            : true;
 
-        // Закрываем колёсиком ВНИЗ (deltaY > 0)
-        if (e.deltaY <= 0) {
+        // Закрываем свайпом ВНИЗ двумя пальцами по тачпаду или колёсиком ВНИЗ на мышке
+        if (!isDown) {
             roomWheelAccumY = 0;
             return;
         }
-        if (inside && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - roomLastScrollAt) < 380)) {
+        if (inside && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - roomLastScrollAt) < 380)) {
             roomWheelAccumY = 0;
             return;
         }
@@ -5057,7 +5094,7 @@ if (roomBackdrop) {
         }
 
         roomWheelAccumY += e.deltaY;
-        if (Math.abs(roomWheelAccumY) < 130) return;
+        if (Math.abs(roomWheelAccumY) < 95) return;
 
         roomWheelAccumY = 0;
         wheelLocked = true;
