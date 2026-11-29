@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta
 import hashlib
 import hmac
+import json
 import logging
 import os
 import tempfile
@@ -38,7 +39,21 @@ ROWID_CACHE_MAX_SIZE = 2000
 _rowid_to_file_id_cache: dict[int, str] = {}
 _checked_covers: set[str] = set()
 _bot_username_cache: Optional[str] = None
+_playlist_event_queues: dict[int, set[asyncio.Queue]] = {}
 ROOMS_WS_UPSTREAM = os.getenv("ROOMS_WS_UPSTREAM", "http://127.0.0.1:4000/ws/rooms/websocket")
+
+
+def notify_user_playlist_updated(user_id: int, action: str = "updated", file_id: str = "") -> None:
+    """Мгновенно уведомляет открытые Mini App вкладки пользователя об изменении плейлиста (SSE)."""
+    queues = _playlist_event_queues.get(user_id)
+    if not queues:
+        return
+    payload = json.dumps({"type": "playlist_updated", "action": action, "file_id": file_id}, ensure_ascii=False)
+    for q in list(queues):
+        try:
+            q.put_nowait(payload)
+        except asyncio.QueueFull:
+            pass
 
 
 def _get_http_session() -> ClientSession:
@@ -78,9 +93,11 @@ async def get_cached_file_path(file_id: str, force_refresh: bool = False) -> str
     return file_info.file_path
 
 
-def _get_authenticated_user_id(request: web.Request) -> Optional[int]:
+def _get_authenticated_user_id(request: web.Request, allow_query: bool = False) -> Optional[int]:
     """Проверяет криптографическую подпись Telegram WebApp initData и возвращает user_id."""
     init_data = request.headers.get("X-Telegram-Init-Data", "").strip()
+    if not init_data and allow_query:
+        init_data = request.query.get("init_data", "").strip()
     if not init_data or not bot_instance:
         return None
     try:
@@ -932,6 +949,46 @@ async def get_cover(request):
         return web.FileResponse(cover_path, headers={"Cache-Control": "public, max-age=21600, immutable"})
          
     return web.Response(status=404)
+
+
+@routes.get('/api/events')
+async def playlist_events(request):
+    """SSE-поток для мгновенного обновления плейлиста в Mini App при добавлении/удалении треков из бота."""
+    user_id = _get_authenticated_user_id(request, allow_query=True)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+
+    response = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+    await response.prepare(request)
+
+    queue: asyncio.Queue = asyncio.Queue(maxsize=32)
+    user_queues = _playlist_event_queues.setdefault(user_id, set())
+    user_queues.add(queue)
+
+    try:
+        await response.write(b": connected\n\n")
+        while True:
+            try:
+                payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                await response.write(f"event: playlist_updated\ndata: {payload}\n\n".encode("utf-8"))
+            except asyncio.TimeoutError:
+                await response.write(b": ping\n\n")
+    except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, RuntimeError):
+        pass
+    finally:
+        user_queues.discard(queue)
+        if not user_queues:
+            _playlist_event_queues.pop(user_id, None)
+
+    return response
 
 
 @routes.get('/api/room_config')

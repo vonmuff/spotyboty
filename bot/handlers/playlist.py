@@ -3,6 +3,7 @@ from aiogram import F, Router, types
 
 from bot.config import DB_PATH
 from bot.keyboards import get_playlist_keyboard
+from web.server import notify_user_playlist_updated
 
 router = Router()
 
@@ -28,6 +29,7 @@ async def cq_add_to_pl(callback: types.CallbackQuery):
             )
         await conn.commit()
 
+    notify_user_playlist_updated(user_id, action="added", file_id=file_id)
     await callback.answer("✅ Добавлено в плейлист!")
     markup = await get_playlist_keyboard(user_id, file_id)
     await callback.message.edit_reply_markup(reply_markup=markup)
@@ -41,6 +43,7 @@ async def cq_remove_from_pl(callback: types.CallbackQuery):
         await conn.execute("DELETE FROM playlist WHERE user_id = ? AND file_id = ?", (user_id, file_id))
         await conn.commit()
 
+    notify_user_playlist_updated(user_id, action="removed", file_id=file_id)
     await callback.answer("❌ Удалено из плейлиста!")
     markup = await get_playlist_keyboard(user_id, file_id)
     await callback.message.edit_reply_markup(reply_markup=markup)

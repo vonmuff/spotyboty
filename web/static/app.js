@@ -2279,9 +2279,123 @@ async function loadPlaylist() {
         filteredTracks = getSortedTracks(getTracksForActivePlaylist());
         renderTracks({ animateEntrance: true });
         restoreLastTrackIfEnabled();
+        startPlaylistLiveSync();
     } catch (err) {
         trackListEl.innerHTML = `<div class="empty-state">Ошибка загрузки плейлиста</div>`;
     }
+}
+
+let isSilentRefreshing = false;
+let lastSilentRefreshAt = 0;
+let playlistEventSource = null;
+let playlistSseRetryDelay = 3000;
+let playlistSseReconnectTimer = null;
+
+function getTracksSignature(list) {
+    return (list || []).map(t => `${t.file_id}|${t.title || ''}|${t.performer || ''}`).join('\n');
+}
+
+async function refreshPlaylistSilently(highlightFileId = null, force = false) {
+    if (!initData || isSilentRefreshing) return;
+    const now = Date.now();
+    if (!force && now - lastSilentRefreshAt < 1800) return;
+    isSilentRefreshing = true;
+    lastSilentRefreshAt = now;
+    try {
+        const [resTracks, resPlaylists] = await Promise.all([
+            fetch('/api/playlist', { headers: authHeaders() }),
+            fetch('/api/playlists', { headers: authHeaders() }),
+        ]);
+        if (!resTracks.ok) return;
+        const data = await resTracks.json();
+        const nextTracks = data.tracks || [];
+        const nextPlaylists = resPlaylists.ok ? ((await resPlaylists.json()).playlists || []) : userPlaylists;
+
+        const tracksChanged = getTracksSignature(nextTracks) !== getTracksSignature(allTracks);
+        const playlistsChanged = JSON.stringify(nextPlaylists) !== JSON.stringify(userPlaylists);
+        if (!tracksChanged && !playlistsChanged) return;
+
+        allTracks = nextTracks;
+        userPlaylists = nextPlaylists;
+        renderPlaylistTabs();
+
+        const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+        const base = getTracksForActivePlaylist();
+        const nextFiltered = query
+            ? base.filter(t =>
+                (t.title || '').toLowerCase().includes(query) ||
+                (t.performer || '').toLowerCase().includes(query) ||
+                (t.name || '').toLowerCase().includes(query)
+            )
+            : base;
+        filteredTracks = getSortedTracks(nextFiltered);
+        renderTracks({ animateEntrance: false, highlightFileId: highlightFileId || null });
+        if (isShuffle) rebuildShuffleQueue();
+    } catch (e) {
+    } finally {
+        isSilentRefreshing = false;
+    }
+}
+
+function connectPlaylistEvents() {
+    if (!initData || typeof EventSource === 'undefined') return;
+    if (playlistEventSource) {
+        try { playlistEventSource.close(); } catch (e) {}
+        playlistEventSource = null;
+    }
+    const url = `/api/events?init_data=${encodeURIComponent(initData)}`;
+    const es = new EventSource(url);
+    playlistEventSource = es;
+
+    es.onopen = () => {
+        playlistSseRetryDelay = 3000;
+    };
+
+    es.addEventListener('playlist_updated', (ev) => {
+        let data = {};
+        try { data = JSON.parse(ev.data || '{}'); } catch (e) {}
+        const highlightId = data.action === 'added' ? (data.file_id || null) : null;
+        refreshPlaylistSilently(highlightId, true);
+    });
+
+    es.onerror = () => {
+        if (playlistEventSource !== es) return;
+        try { es.close(); } catch (e) {}
+        playlistEventSource = null;
+        if (playlistSseReconnectTimer) clearTimeout(playlistSseReconnectTimer);
+        playlistSseReconnectTimer = setTimeout(() => {
+            playlistSseReconnectTimer = null;
+            if (document.visibilityState === 'visible') {
+                connectPlaylistEvents();
+            }
+        }, playlistSseRetryDelay);
+        playlistSseRetryDelay = Math.min(15000, playlistSseRetryDelay * 2);
+    };
+}
+
+let playlistLiveSyncStarted = false;
+function startPlaylistLiveSync() {
+    if (playlistLiveSyncStarted) return;
+    playlistLiveSyncStarted = true;
+    connectPlaylistEvents();
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            refreshPlaylistSilently(null, false);
+            if (!playlistEventSource) connectPlaylistEvents();
+        }
+    });
+    window.addEventListener('focus', () => {
+        refreshPlaylistSilently(null, false);
+    });
+    try {
+        if (tg && typeof tg.onEvent === 'function') {
+            tg.onEvent('activated', () => {
+                refreshPlaylistSilently(null, false);
+                if (!playlistEventSource) connectPlaylistEvents();
+            });
+        }
+    } catch (e) {}
 }
 
 function renderTracks(options = {}) {
