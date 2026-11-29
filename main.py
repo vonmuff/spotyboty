@@ -13,6 +13,7 @@ from bot.config import (
 )
 from bot.database import init_db
 from bot.handlers import router
+from services.alerts import start_service_watchdog, stop_service_watchdog
 from web.server import create_web_app
 
 logging.basicConfig(
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 async def on_startup(bot: Bot):
+    start_service_watchdog(bot)
     if USE_WEBHOOK:
         await bot.set_webhook(
             url=WEBHOOK_URL,
@@ -36,6 +38,7 @@ async def on_startup(bot: Bot):
 
 
 async def on_shutdown(bot: Bot):
+    await stop_service_watchdog()
     await bot.session.close()
 
 

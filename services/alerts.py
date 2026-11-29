@@ -1,0 +1,137 @@
+import asyncio
+import html
+import logging
+import time
+from typing import Optional
+
+import aiohttp
+from aiogram import Bot
+
+from bot.config import ADMIN_ID
+
+logger = logging.getLogger(__name__)
+
+_bot: Optional[Bot] = None
+_loop: Optional[asyncio.AbstractEventLoop] = None
+_watchdog_task: Optional[asyncio.Task] = None
+_last_alert_at: dict[str, float] = {}
+
+COOKIE_ALERT_COOLDOWN_SEC = 6 * 3600
+WATCHDOG_INTERVAL_SEC = 60
+WATCHDOG_FAIL_THRESHOLD = 2
+
+WATCHED_SERVICES = (
+    ("media_go", "Media-прокси (Go)", "http://127.0.0.1:4100/health"),
+    ("rooms_elixir", "Jam-комнаты (Elixir)", "http://127.0.0.1:4000/health"),
+)
+
+_COOKIE_ERROR_MARKERS = (
+    "sign in to confirm",
+    "not a bot",
+    "cookies are no longer valid",
+    "cookies have expired",
+    "invalid cookie",
+)
+
+
+def register_alerts(bot: Bot) -> None:
+    """Регистрирует экземпляр бота и event loop для отправки алертов админу."""
+    global _bot, _loop
+    _bot = bot
+    try:
+        _loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _loop = None
+
+
+async def send_admin_alert(key: str, text: str, cooldown_sec: float = 0.0) -> None:
+    """Отправляет уведомление ADMIN_ID с опциональным антиспам-cooldown."""
+    if not _bot or not ADMIN_ID:
+        return
+    now = time.monotonic()
+    if cooldown_sec > 0 and (now - _last_alert_at.get(key, 0.0)) < cooldown_sec:
+        return
+    _last_alert_at[key] = now
+    try:
+        await _bot.send_message(chat_id=ADMIN_ID, text=text, parse_mode="HTML")
+    except Exception as e:
+        logger.warning("Failed to send admin alert (%s): %s", key, e)
+
+
+def check_ytdlp_error_for_cookies(err_text: str) -> None:
+    """Thread-safe проверка ошибки yt-dlp: если YouTube отклонил cookies.txt — шлёт алерт админу."""
+    if not err_text or not _bot or not ADMIN_ID or not _loop:
+        return
+    low = err_text.lower()
+    if not any(marker in low for marker in _COOKIE_ERROR_MARKERS):
+        return
+    snippet = html.escape(err_text.strip().splitlines()[0][:200])
+    msg = (
+        "🍪 <b>Пора обновить cookies.txt!</b>\n\n"
+        f"YouTube отклонил запрос <code>yt-dlp</code>:\n<code>{snippet}</code>"
+    )
+    try:
+        _loop.call_soon_threadsafe(
+            lambda: asyncio.create_task(send_admin_alert("yt_cookies", msg, COOKIE_ALERT_COOLDOWN_SEC))
+        )
+    except RuntimeError:
+        pass
+
+
+async def _watchdog_loop() -> None:
+    await asyncio.sleep(30)  # Grace period после старта/деплоя
+    fail_counts = {key: 0 for key, _, _ in WATCHED_SERVICES}
+    is_down = {key: False for key, _, _ in WATCHED_SERVICES}
+
+    timeout = aiohttp.ClientTimeout(total=4)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        while True:
+            for key, label, url in WATCHED_SERVICES:
+                ok = False
+                err_detail = ""
+                try:
+                    async with session.get(url) as resp:
+                        ok = resp.status == 200
+                        if not ok:
+                            err_detail = f"HTTP {resp.status}"
+                except Exception as e:
+                    err_detail = type(e).__name__
+
+                if ok:
+                    if is_down[key]:
+                        is_down[key] = False
+                        await send_admin_alert(
+                            f"up:{key}",
+                            f"✅ <b>{label}</b> снова в строю.",
+                        )
+                    fail_counts[key] = 0
+                else:
+                    fail_counts[key] += 1
+                    if fail_counts[key] >= WATCHDOG_FAIL_THRESHOLD and not is_down[key]:
+                        is_down[key] = True
+                        await send_admin_alert(
+                            f"down:{key}",
+                            f"🚨 <b>{label} недоступен!</b>\n"
+                            f"Проверка <code>{url}</code> не прошла {fail_counts[key]} раза подряд ({err_detail}).",
+                        )
+            await asyncio.sleep(WATCHDOG_INTERVAL_SEC)
+
+
+def start_service_watchdog(bot: Bot) -> None:
+    global _watchdog_task
+    register_alerts(bot)
+    if not ADMIN_ID:
+        return
+    if _watchdog_task is None or _watchdog_task.done():
+        _watchdog_task = asyncio.create_task(_watchdog_loop())
+
+
+async def stop_service_watchdog() -> None:
+    global _watchdog_task
+    if _watchdog_task and not _watchdog_task.done():
+        _watchdog_task.cancel()
+        try:
+            await _watchdog_task
+        except asyncio.CancelledError:
+            pass
+    _watchdog_task = None

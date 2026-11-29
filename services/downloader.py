@@ -13,6 +13,7 @@ import yt_dlp
 from ytmusicapi import YTMusic
 
 from bot.config import COVERS_DIR, DATA_DIR
+from services.alerts import check_ytdlp_error_for_cookies
 from services.cache import write_optimized_cover
 
 logger = logging.getLogger(__name__)
@@ -372,6 +373,7 @@ def download_track_fast_sync(
                 return final_path
     except Exception as e:
         logger.warning("Fast yt-dlp download failed for %r (%s): %s", f"{performer} - {title}", video_id, e)
+        check_ytdlp_error_for_cookies(str(e))
 
     return None
 
@@ -501,6 +503,7 @@ def download_direct_url_sync(
                 return final_path
     except Exception as e:
         logger.warning("Direct URL download failed (%s): %s", url, e)
+        check_ytdlp_error_for_cookies(str(e))
 
     return None
 
