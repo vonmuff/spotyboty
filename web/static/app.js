@@ -876,21 +876,23 @@ settingsSheet.addEventListener('scroll', () => {
 
 settingsBackdrop.addEventListener('wheel', (e) => {
     if (!isSettingsOpen || e.ctrlKey) return;
+    const insideSheet = Boolean(e.target.closest('#settingsSheet'));
+    if (!insideSheet && e.cancelable) e.preventDefault();
+
     const absX = Math.abs(e.deltaX);
     const absY = Math.abs(e.deltaY);
     if (absY < 4 || absY <= absX * 1.35) return;
 
-    const insideSheet = Boolean(e.target.closest('#settingsSheet'));
     const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
     const canScroll = settingsSheet.scrollHeight > settingsSheet.clientHeight + 2;
-    const atTop = settingsSheet.scrollTop <= 1;
+    const atBottom = settingsSheet.scrollTop + settingsSheet.clientHeight >= settingsSheet.scrollHeight - 2;
 
-    // Закрываем ТОЛЬКО свайпом вниз (deltaY < 0 на тачпаде): в самом верху списка, за шапку/ручку или вне шторки.
-    if (e.deltaY >= 0) {
+    // Закрываем колёсиком ВНИЗ (deltaY > 0): за шапку/ручку, вне шторки, если нет скролла или в самом низу списка.
+    if (e.deltaY <= 0) {
         settingsWheelAccumY = 0;
         return;
     }
-    if (insideSheet && !onHeaderOrHandle && canScroll && (!atTop || (Date.now() - settingsLastScrollAt) < 380)) {
+    if (insideSheet && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - settingsLastScrollAt) < 380)) {
         settingsWheelAccumY = 0;
         return;
     }
@@ -1725,7 +1727,7 @@ window.addEventListener('wheel', (e) => {
         return;
     }
 
-    if (isSettingsOpen || isStatsOpen || isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen || isTrackPlaylistsModalOpen || isTrackActionsOpen) return;
+    if (isSettingsOpen || isStatsOpen || isRoomModalOpen || isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen || isTrackPlaylistsModalOpen || isTrackActionsOpen) return;
     if (!isFullPlayerOpen && e.target.closest('.playlist-tabs')) return;
 
     const absX = Math.abs(e.deltaX);
@@ -1737,12 +1739,12 @@ window.addEventListener('wheel', (e) => {
         e.preventDefault();
     }
 
-    // 1) Вертикальный свайп двумя пальцами:
-    //    - в полноэкранном плеере: ТОЛЬКО свайп вниз (deltaY < 0) -> свернуть плеер
-    //    - на мини-плеере внизу: ТОЛЬКО свайп вверх (deltaY > 0) -> развернуть плеер
+    // 1) Вертикальный скролл колёсиком:
+    //    - в полноэкранном плеере: колёсико ВНИЗ (deltaY > 0) -> свернуть плеер
+    //    - на мини-плеере внизу: колёсико ВВЕРХ (deltaY < 0) -> развернуть плеер
     const onMiniPlayer = !isFullPlayerOpen && Boolean(e.target.closest('.player-bar')) && Boolean(currentFileId);
     if ((isFullPlayerOpen || onMiniPlayer) && absY >= 4 && absY > absX * 1.35) {
-        const validDir = isFullPlayerOpen ? (e.deltaY < 0) : (e.deltaY > 0);
+        const validDir = isFullPlayerOpen ? (e.deltaY > 0) : (e.deltaY < 0);
         if (!validDir) {
             wheelAccumY = 0;
             return;
@@ -3149,21 +3151,23 @@ statsSheet.addEventListener('scroll', () => {
 
 statsBackdrop.addEventListener('wheel', (e) => {
     if (!isStatsOpen || e.ctrlKey) return;
+    const insideSheet = Boolean(e.target.closest('#statsSheet'));
+    if (!insideSheet && e.cancelable) e.preventDefault();
+
     const absX = Math.abs(e.deltaX);
     const absY = Math.abs(e.deltaY);
     if (absY < 4 || absY <= absX * 1.35) return;
 
-    const insideSheet = Boolean(e.target.closest('#statsSheet'));
     const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
     const canScroll = statsSheet.scrollHeight > statsSheet.clientHeight + 2;
-    const atTop = statsSheet.scrollTop <= 1;
+    const atBottom = statsSheet.scrollTop + statsSheet.clientHeight >= statsSheet.scrollHeight - 2;
 
-    // Закрываем ТОЛЬКО свайпом вниз (deltaY < 0 на тачпаде): в самом верху, за шапку/ручку или вне шторки.
-    if (e.deltaY >= 0) {
+    // Закрываем колёсиком ВНИЗ (deltaY > 0): за шапку/ручку, вне шторки, если нет скролла или в самом низу.
+    if (e.deltaY <= 0) {
         statsWheelAccumY = 0;
         return;
     }
-    if (insideSheet && !onHeaderOrHandle && canScroll && (!atTop || (Date.now() - statsLastScrollAt) < 380)) {
+    if (insideSheet && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - statsLastScrollAt) < 380)) {
         statsWheelAccumY = 0;
         return;
     }
@@ -5003,15 +5007,64 @@ if (roomBannerOpenBtn) roomBannerOpenBtn.addEventListener('click', openRoomModal
 if (fpRoomBadge) fpRoomBadge.addEventListener('click', openRoomModal);
 if (roomCloseBtn) roomCloseBtn.addEventListener('click', closeRoomModal);
 if (roomBackdrop) {
+    let roomWheelAccumY = 0;
+    let roomWheelResetTimer = null;
+    let roomLastScrollAt = 0;
+    if (roomSheet) {
+        roomSheet.addEventListener('scroll', () => {
+            roomLastScrollAt = Date.now();
+            roomWheelAccumY = 0;
+        }, { passive: true });
+    }
     roomBackdrop.addEventListener('click', (e) => {
         if (e.target === roomBackdrop) closeRoomModal();
     });
     roomBackdrop.addEventListener('wheel', (e) => {
-        if (!isRoomModalOpen) return;
+        if (!isRoomModalOpen || e.ctrlKey) return;
         const inside = Boolean(e.target.closest('#roomSheet'));
-        if (!inside) {
-            e.preventDefault();
+        if (!inside && e.cancelable) e.preventDefault();
+
+        const absX = Math.abs(e.deltaX);
+        const absY = Math.abs(e.deltaY);
+        if (absY < 4 || absY <= absX * 1.35) return;
+
+        const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
+        const canScroll = roomSheet ? roomSheet.scrollHeight > roomSheet.clientHeight + 2 : false;
+        const atBottom = roomSheet ? (roomSheet.scrollTop + roomSheet.clientHeight >= roomSheet.scrollHeight - 2) : true;
+
+        // Закрываем колёсиком ВНИЗ (deltaY > 0)
+        if (e.deltaY <= 0) {
+            roomWheelAccumY = 0;
+            return;
         }
+        if (inside && !onHeaderOrHandle && canScroll && (!atBottom || (Date.now() - roomLastScrollAt) < 380)) {
+            roomWheelAccumY = 0;
+            return;
+        }
+
+        if (e.cancelable) e.preventDefault();
+        if (roomWheelResetTimer) clearTimeout(roomWheelResetTimer);
+        roomWheelResetTimer = setTimeout(() => {
+            roomWheelAccumY = 0;
+            wheelLocked = false;
+            roomWheelResetTimer = null;
+        }, 200);
+
+        if (wheelLocked) {
+            if (Date.now() - wheelLockedAt < 560) return;
+            wheelLocked = false;
+            roomWheelAccumY = 0;
+        }
+
+        roomWheelAccumY += e.deltaY;
+        if (Math.abs(roomWheelAccumY) < 130) return;
+
+        roomWheelAccumY = 0;
+        wheelLocked = true;
+        wheelLockedAt = Date.now();
+        suppressTouchpadMomentum(550);
+        haptic('light');
+        closeRoomModal();
     }, { passive: false });
 }
 if (roomSheet) {
