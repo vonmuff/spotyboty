@@ -332,17 +332,29 @@ def download_track_fast_sync(
         "nocheckcertificate": True,
         "cachedir": YTDLP_CACHE_DIR,
         "concurrent_fragment_downloads": 4,
+        "http_chunk_size": 1048576,
         "socket_timeout": 15,
         "retries": 2,
+        "js_runtimes": {"quickjs": {}},
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["tv_samsung", "default"],
+                "player_skip": ["webpage", "configs"],
+            }
+        },
     }
     if cookies_path and os.path.isfile(cookies_path):
         ydl_opts["cookiefile"] = cookies_path
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+            info = ydl.extract_info(url, download=False)
             if not info:
                 return None
+            t_extract = time.monotonic() - t_dl_start
+            t_fetch_start = time.monotonic()
+            ydl.process_ie_result(info, download=True)
+            t_fetch = time.monotonic() - t_fetch_start
             downloaded_path = ydl.prepare_filename(info)
             if not os.path.isfile(downloaded_path):
                 # На случай если расширение отличалось от prepare_filename
@@ -352,19 +364,19 @@ def download_track_fast_sync(
                         downloaded_path = full
                         break
             if os.path.isfile(downloaded_path):
-                t_ytdlp = time.monotonic() - t_dl_start
                 raw_ext = os.path.splitext(downloaded_path)[1].lower()
                 t_ff_start = time.monotonic()
                 final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
                 t_ffmpeg = time.monotonic() - t_ff_start
                 size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0
                 logger.info(
-                    "Fast download timing [%s - %s] (%s): search=%.2fs ytdlp=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
+                    "Fast download timing [%s - %s] (%s): search=%.2fs extract=%.2fs dl=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
                     performer,
                     title,
                     video_id,
                     t_search,
-                    t_ytdlp,
+                    t_extract,
+                    t_fetch,
                     t_ffmpeg,
                     time.monotonic() - t0,
                     raw_ext,
@@ -464,6 +476,8 @@ def download_direct_url_sync(
         "nocheckcertificate": True,
         "cachedir": YTDLP_CACHE_DIR,
         "concurrent_fragment_downloads": 4,
+        "http_chunk_size": 1048576,
+        "js_runtimes": {"quickjs": {}},
         "socket_timeout": 15,
         "retries": 2,
         "max_filesize": 48 * 1024 * 1024,
