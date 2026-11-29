@@ -274,16 +274,14 @@ func (s *MediaServer) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	st, err := f.Stat()
-	if err != nil {
-		s.pythonProxy.ServeHTTP(w, r)
-		return
-	}
-
 	w.Header().Set("Content-Type", "audio/mpeg")
-	w.Header().Set("Cache-Control", "public, max-age=21600, immutable")
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "private, max-age=1800")
 	w.Header().Set("X-Media-Cache", "go-lru")
-	http.ServeContent(w, r, "track.mp3", st.ModTime(), f)
+	// Передаём zero time.Time{}, чтобы не отдавать Last-Modified:
+	// WebKitGTK/GStreamer на ПК шлёт If-Range по Last-Modified, который меняется при LRU Chtimes,
+	// из-за чего Range-запрос сбрасывается в полную перекачку 200 OK с 0-го байта.
+	http.ServeContent(w, r, "track.mp3", time.Time{}, f)
 }
 
 func (s *MediaServer) handleCover(w http.ResponseWriter, r *http.Request) {
