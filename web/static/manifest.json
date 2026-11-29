@@ -1,0 +1,19 @@
+{
+  "name": "SpotyBoty",
+  "short_name": "SpotyBoty",
+  "description": "Персональный музыкальный плеер с оффлайн-режимом",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f0f13",
+  "theme_color": "#0f0f13",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
