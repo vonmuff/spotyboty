@@ -240,6 +240,7 @@ async def process_and_send_download(
                             BufferedInputFile(thumb_data, filename="cover.jpg")
                             if thumb_data else None
                         )
+                        t_upload_start = time.time()
                         sent_msg = await target_message.answer_audio(
                             audio=FSInputFile(fast_file),
                             title=meta["title"],
@@ -247,6 +248,13 @@ async def process_and_send_download(
                             duration=meta.get("duration_sec") or None,
                             thumbnail=thumbnail,
                             caption=f"⏱ Загружено за {download_time} сек.",
+                        )
+                        logger.info(
+                            "Fast upload timing [%s - %s]: upload=%.2fs total=%.2fs",
+                            meta["performer"],
+                            meta["title"],
+                            time.time() - t_upload_start,
+                            time.time() - start_time,
                         )
                         file_id = sent_msg.audio.file_id
                         title = sent_msg.audio.title or meta["title"]

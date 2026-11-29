@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 from typing import Callable, Optional
 
 import aiohttp
@@ -299,6 +300,7 @@ def download_track_fast_sync(
             except Exception:
                 pass
 
+    t0 = time.monotonic()
     _report("🔎 Ищу трек...")
     video_id = find_ytmusic_video_id(
         title,
@@ -307,10 +309,13 @@ def download_track_fast_sync(
         isrc=isrc,
         album=album,
     )
+    t_search = time.monotonic() - t0
     if not video_id:
+        logger.info("Fast track miss (%s - %s): search=%.2fs", performer, title, t_search)
         return None
 
     _report("⬇️ Скачиваю аудио...")
+    t_dl_start = time.monotonic()
     url = f"https://music.youtube.com/watch?v={video_id}"
     safe_base = _sanitize_filename(f"{performer} - {title}")
     outtmpl = os.path.join(temp_dir, f"{safe_base}.%(ext)s")
@@ -343,7 +348,25 @@ def download_track_fast_sync(
                         downloaded_path = full
                         break
             if os.path.isfile(downloaded_path):
-                return _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                t_ytdlp = time.monotonic() - t_dl_start
+                raw_ext = os.path.splitext(downloaded_path)[1].lower()
+                t_ff_start = time.monotonic()
+                final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                t_ffmpeg = time.monotonic() - t_ff_start
+                size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0
+                logger.info(
+                    "Fast download timing [%s - %s] (%s): search=%.2fs ytdlp=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
+                    performer,
+                    title,
+                    video_id,
+                    t_search,
+                    t_ytdlp,
+                    t_ffmpeg,
+                    time.monotonic() - t0,
+                    raw_ext,
+                    size_mb,
+                )
+                return final_path
     except Exception as e:
         logger.warning("Fast yt-dlp download failed for %r (%s): %s", f"{performer} - {title}", video_id, e)
 
@@ -441,6 +464,7 @@ def download_direct_url_sync(
     if cookies_path and os.path.isfile(cookies_path):
         ydl_opts["cookiefile"] = cookies_path
 
+    t_direct_start = time.monotonic()
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -454,7 +478,22 @@ def download_direct_url_sync(
                         downloaded_path = full
                         break
             if os.path.isfile(downloaded_path):
-                return _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                t_ytdlp = time.monotonic() - t_direct_start
+                raw_ext = os.path.splitext(downloaded_path)[1].lower()
+                t_ff_start = time.monotonic()
+                final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                t_ffmpeg = time.monotonic() - t_ff_start
+                size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0
+                logger.info(
+                    "Direct download timing (%s): ytdlp=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
+                    url,
+                    t_ytdlp,
+                    t_ffmpeg,
+                    time.monotonic() - t_direct_start,
+                    raw_ext,
+                    size_mb,
+                )
+                return final_path
     except Exception as e:
         logger.warning("Direct URL download failed (%s): %s", url, e)
 
