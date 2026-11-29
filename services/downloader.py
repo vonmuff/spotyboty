@@ -323,7 +323,7 @@ def download_track_fast_sync(
     safe_base = _sanitize_filename(f"{performer} - {title}")
     outtmpl = os.path.join(temp_dir, f"{safe_base}.%(ext)s")
 
-    ydl_opts = {
+    base_opts = {
         "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
         "outtmpl": outtmpl,
         "quiet": True,
@@ -336,56 +336,73 @@ def download_track_fast_sync(
         "socket_timeout": 15,
         "retries": 2,
         "js_runtimes": {"quickjs": {}},
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["tv_samsung", "default"],
-                "player_skip": ["webpage", "configs"],
-            }
-        },
     }
     if cookies_path and os.path.isfile(cookies_path):
-        ydl_opts["cookiefile"] = cookies_path
+        base_opts["cookiefile"] = cookies_path
 
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            if not info:
-                return None
-            t_extract = time.monotonic() - t_dl_start
-            t_fetch_start = time.monotonic()
-            ydl.process_ie_result(info, download=True)
-            t_fetch = time.monotonic() - t_fetch_start
-            downloaded_path = ydl.prepare_filename(info)
-            if not os.path.isfile(downloaded_path):
-                # На случай если расширение отличалось от prepare_filename
-                for fname in os.listdir(temp_dir):
-                    full = os.path.join(temp_dir, fname)
-                    if os.path.isfile(full) and not fname.endswith((".part", ".ytdl", ".jpg")):
-                        downloaded_path = full
-                        break
-            if os.path.isfile(downloaded_path):
-                raw_ext = os.path.splitext(downloaded_path)[1].lower()
-                t_ff_start = time.monotonic()
-                final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
-                t_ffmpeg = time.monotonic() - t_ff_start
-                size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0
-                logger.info(
-                    "Fast download timing [%s - %s] (%s): search=%.2fs extract=%.2fs dl=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
-                    performer,
-                    title,
-                    video_id,
-                    t_search,
-                    t_extract,
-                    t_fetch,
-                    t_ffmpeg,
-                    time.monotonic() - t0,
-                    raw_ext,
-                    size_mb,
-                )
-                return final_path
-    except Exception as e:
-        logger.warning("Fast yt-dlp download failed for %r (%s): %s", f"{performer} - {title}", video_id, e)
-        check_ytdlp_error_for_cookies(str(e))
+    # Сначала пробуем строго один быстрый клиент tv_samsung (не дёргая 4 клиента сразу),
+    # и только при ошибке откатываемся на стандартную связку yt-dlp.
+    attempts = [
+        {
+            **base_opts,
+            "extractor_args": {
+                "youtube": {
+                    "player_client": ["tv_samsung"],
+                    "player_skip": ["webpage", "configs"],
+                }
+            },
+        },
+        base_opts,
+    ]
+
+    last_err = None
+    for idx, ydl_opts in enumerate(attempts):
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                if not info:
+                    continue
+                t_extract = time.monotonic() - t_dl_start
+                t_fetch_start = time.monotonic()
+                ydl.process_ie_result(info, download=True)
+                t_fetch = time.monotonic() - t_fetch_start
+                downloaded_path = ydl.prepare_filename(info)
+                if not os.path.isfile(downloaded_path):
+                    # На случай если расширение отличалось от prepare_filename
+                    for fname in os.listdir(temp_dir):
+                        full = os.path.join(temp_dir, fname)
+                        if os.path.isfile(full) and not fname.endswith((".part", ".ytdl", ".jpg")):
+                            downloaded_path = full
+                            break
+                if os.path.isfile(downloaded_path):
+                    raw_ext = os.path.splitext(downloaded_path)[1].lower()
+                    t_ff_start = time.monotonic()
+                    final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                    t_ffmpeg = time.monotonic() - t_ff_start
+                    size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0
+                    logger.info(
+                        "Fast download timing [%s - %s] (%s, attempt=%d): search=%.2fs extract=%.2fs dl=%.2fs ffmpeg=%.2fs total=%.2fs ext=%s size=%.2fMB",
+                        performer,
+                        title,
+                        video_id,
+                        idx + 1,
+                        t_search,
+                        t_extract,
+                        t_fetch,
+                        t_ffmpeg,
+                        time.monotonic() - t0,
+                        raw_ext,
+                        size_mb,
+                    )
+                    return final_path
+        except Exception as e:
+            last_err = e
+            if idx == 0:
+                logger.info("tv_samsung attempt failed for %s, retrying default client", video_id)
+
+    if last_err is not None:
+        logger.warning("Fast yt-dlp download failed for %r (%s): %s", f"{performer} - {title}", video_id, last_err)
+        check_ytdlp_error_for_cookies(str(last_err))
 
     return None
 
