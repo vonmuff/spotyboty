@@ -4,6 +4,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.config import WEBAPP_URL
 from bot.keyboards import main_keyboard
+from web.server import sign_pwa_token, PWA_LOGIN_TOKEN_TTL
 
 router = Router()
 
@@ -45,3 +46,20 @@ async def btn_playlist(message: types.Message):
         )]
     ])
     await message.answer("🎧 Управляй своими сохраненными треками в удобном меню:", reply_markup=markup)
+
+
+@router.message(Command("app"))
+async def cmd_pwa_app(message: types.Message):
+    token = sign_pwa_token(message.from_user.id, ttl_sec=PWA_LOGIN_TOKEN_TTL, purpose="login")
+    login_url = f"{WEBAPP_URL}/?pwa_login={token}"
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📲 Открыть в браузере (PWA / Оффлайн)", url=login_url)]
+    ])
+    await message.answer(
+        "📲 <b>SpotyBoty как отдельное приложение (с оффлайн-режимом)</b>\n\n"
+        "1. Нажми кнопку ниже — ссылка откроется в Chrome / Safari (действует 15 мин).\n"
+        "2. В браузере выбери <b>«Установить приложение»</b> (Android/ПК) или <b>«Поделиться → На экран Домой»</b> (iPhone).\n"
+        "3. Сохраняй треки оффлайн и слушай даже в авиарежиме ✈️",
+        reply_markup=markup,
+        parse_mode="HTML",
+    )

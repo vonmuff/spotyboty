@@ -16,7 +16,7 @@ from aiogram import Bot
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
-from bot.config import DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY
+from bot.config import DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
 from services.cache import alias_cached_cover, write_optimized_cover, optimize_existing_cover_file
 
 logger = logging.getLogger(__name__)
@@ -93,18 +93,55 @@ async def get_cached_file_path(file_id: str, force_refresh: bool = False) -> str
     return file_info.file_path
 
 
+PWA_SESSION_COOKIE = "sb_session"
+PWA_SESSION_TTL = 90 * 24 * 3600  # 90 дней
+PWA_LOGIN_TOKEN_TTL = 15 * 60     # 15 минут на вход по ссылке
+
+
+def sign_pwa_token(user_id: int, ttl_sec: int = PWA_SESSION_TTL, purpose: str = "session") -> str:
+    """Генерирует подписанный HMAC-токен для PWA-сессии или одноразового входа из браузера."""
+    exp = int(time.time()) + ttl_sec
+    payload = f"pwa:{purpose}:{user_id}:{exp}"
+    sig = hmac.new(MEDIA_SIGN_KEY.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"{user_id}.{exp}.{sig}"
+
+
+def verify_pwa_token(token: Optional[str], purpose: str = "session") -> Optional[int]:
+    if not token:
+        return None
+    parts = token.strip().split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        user_id = int(parts[0])
+        exp = int(parts[1])
+    except ValueError:
+        return None
+    if exp < int(time.time()) or user_id <= 0:
+        return None
+    payload = f"pwa:{purpose}:{user_id}:{exp}"
+    expected = hmac.new(MEDIA_SIGN_KEY.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(parts[2], expected):
+        return None
+    return user_id
+
+
 def _get_authenticated_user_id(request: web.Request, allow_query: bool = False) -> Optional[int]:
-    """Проверяет криптографическую подпись Telegram WebApp initData и возвращает user_id."""
+    """Проверяет Telegram WebApp initData либо подписанную PWA-сессию (cookie sb_session)."""
     init_data = request.headers.get("X-Telegram-Init-Data", "").strip()
     if not init_data and allow_query:
         init_data = request.query.get("init_data", "").strip()
-    if not init_data or not bot_instance:
-        return None
-    try:
-        parsed = safe_parse_webapp_init_data(token=bot_instance.token, init_data=init_data)
-        return parsed.user.id if parsed.user else None
-    except ValueError:
-        return None
+    if init_data and bot_instance:
+        try:
+            parsed = safe_parse_webapp_init_data(token=bot_instance.token, init_data=init_data)
+            if parsed.user:
+                return parsed.user.id
+        except ValueError:
+            pass
+    cookie_token = request.cookies.get(PWA_SESSION_COOKIE, "").strip()
+    if cookie_token:
+        return verify_pwa_token(cookie_token, purpose="session")
+    return None
 
 
 def sign_media_token(item_id: str, exp: Optional[int] = None) -> tuple[int, str]:
@@ -243,8 +280,41 @@ def _get_asset_version() -> str:
     return "-".join(mtimes) or "1"
 
 
+@routes.get('/sw.js')
+async def service_worker(request):
+    sw_path = os.path.join(WEB_STATIC_DIR, 'sw.js')
+    with open(sw_path, "r", encoding="utf-8") as f:
+        body = f.read().replace("__ASSET_V__", _get_asset_version())
+    return web.Response(
+        text=body,
+        content_type="application/javascript",
+        charset="utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Service-Worker-Allowed": "/",
+        },
+    )
+
+
 @routes.get('/')
 async def index(request):
+    pwa_login = request.query.get("pwa_login", "").strip()
+    if pwa_login:
+        uid = verify_pwa_token(pwa_login, purpose="login")
+        if uid is not None:
+            session_token = sign_pwa_token(uid, ttl_sec=PWA_SESSION_TTL, purpose="session")
+            resp = web.HTTPFound("/")
+            resp.set_cookie(
+                PWA_SESSION_COOKIE,
+                session_token,
+                max_age=PWA_SESSION_TTL,
+                httponly=True,
+                samesite="Lax",
+                secure=WEBAPP_URL.startswith("https://"),
+                path="/",
+            )
+            return resp
+
     html_path = os.path.join(WEB_STATIC_DIR, 'playlist.html')
     with open(html_path, "r", encoding="utf-8") as f:
         html = f.read().replace("__ASSET_V__", _get_asset_version())
@@ -258,6 +328,27 @@ async def index(request):
             "Expires": "0",
         },
     )
+
+
+@routes.get('/api/auth/me')
+async def auth_me(request):
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'authenticated': False}, status=401)
+    mode = "telegram" if request.headers.get("X-Telegram-Init-Data", "").strip() else "pwa"
+    return web.json_response({'authenticated': True, 'user_id': user_id, 'mode': mode})
+
+
+@routes.post('/api/pwa/login_link')
+async def create_pwa_login_link(request):
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+    token = sign_pwa_token(user_id, ttl_sec=PWA_LOGIN_TOKEN_TTL, purpose="login")
+    return web.json_response({
+        'url': f"{WEBAPP_URL}/?pwa_login={token}",
+        'expires_in': PWA_LOGIN_TOKEN_TTL,
+    })
 
 
 @routes.get('/api/playlist')
