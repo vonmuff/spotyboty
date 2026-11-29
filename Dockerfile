@@ -1,3 +1,5 @@
+FROM node:22-slim AS nodebin
+
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,10 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
-    nodejs \
     ca-certificates \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=nodebin /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 
