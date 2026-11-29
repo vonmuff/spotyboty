@@ -26,3 +26,20 @@ services:
       - ROOMS_BIND_ALL=false
       - ERL_FLAGS=+S 2:2
     mem_limit: 160m
+
+  media_go:
+    image: ghcr.io/vonmuff/spotyboty-media:latest
+    build: ./media_go
+    container_name: spotyboty-media
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      - DATA_DIR=/app/data
+      - MEDIA_LISTEN_ADDR=127.0.0.1:4100
+      - PYTHON_UPSTREAM=http://127.0.0.1:8080
+      - MEDIA_CACHE_MAX_MB=2048
+    volumes:
+      - ./data:/app/data
+    mem_limit: 96m
