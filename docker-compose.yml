@@ -8,6 +8,8 @@ services:
       - .env
     environment:
       - DATA_DIR=/app/data
+      - DENO_DIR=/app/data/deno_cache
+      - XDG_CACHE_HOME=/app/data/xdg_cache
       - ROOMS_WS_UPSTREAM=http://127.0.0.1:4000/ws/rooms/websocket
     volumes:
       - ./data:/app/data

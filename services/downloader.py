@@ -12,10 +12,12 @@ import aiohttp
 import yt_dlp
 from ytmusicapi import YTMusic
 
-from bot.config import COVERS_DIR
+from bot.config import COVERS_DIR, DATA_DIR
 from services.cache import write_optimized_cover
 
 logger = logging.getLogger(__name__)
+YTDLP_CACHE_DIR = os.path.join(DATA_DIR, "ytdlp_cache")
+os.makedirs(YTDLP_CACHE_DIR, exist_ok=True)
 
 _ytm_client: Optional[YTMusic] = None
 
@@ -327,6 +329,7 @@ def download_track_fast_sync(
         "no_warnings": True,
         "noplaylist": True,
         "nocheckcertificate": True,
+        "cachedir": YTDLP_CACHE_DIR,
         "concurrent_fragment_downloads": 4,
         "socket_timeout": 15,
         "retries": 2,
@@ -402,6 +405,7 @@ def inspect_direct_url_sync(
         "noplaylist": True,
         "skip_download": True,
         "nocheckcertificate": True,
+        "cachedir": YTDLP_CACHE_DIR,
         "socket_timeout": 15,
     }
     if cookies_path and os.path.isfile(cookies_path):
@@ -456,6 +460,7 @@ def download_direct_url_sync(
         "no_warnings": True,
         "noplaylist": True,
         "nocheckcertificate": True,
+        "cachedir": YTDLP_CACHE_DIR,
         "concurrent_fragment_downloads": 4,
         "socket_timeout": 15,
         "retries": 2,
