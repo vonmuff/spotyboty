@@ -3046,3 +3046,58 @@ body.settings-open {
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
 }
+
+/* ===== PWA & Offline Cache UI ===== */
+.offline-banner {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    margin: 10px 16px 0;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, #f59e0b 16%, var(--bg-card));
+    border: 1px solid color-mix(in srgb, #f59e0b 38%, transparent);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+body.is-offline .offline-banner {
+    display: flex;
+}
+
+.offline-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 800;
+    vertical-align: -1px;
+    flex-shrink: 0;
+}
+
+body.is-offline .track-item.offline-unavailable {
+    opacity: 0.42;
+}
+
+.pwa-settings-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--bg-card);
+}
+
+.pwa-settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
