@@ -1,49 +1,38 @@
 # SpotyBoty 🎧
 
-A self-hosted **Telegram Music Bot**, **Telegram Mini App**, and **Offline-capable PWA** powered by a lightweight polyglot microservices stack (**Python + Go + Elixir**) engineered to run smoothly on a **1 GB RAM VM** (~70 MB total RAM in production).
+A self-hosted **Telegram Music Bot**, **Mini App**, and **Offline PWA** that lets you search, download, organize, and listen to music with friends — built on **Python, Go, and Elixir** and tuned to run in ~70 MB of RAM on a 1 GB VM.
 
 ---
 
 ## ✨ Features
 
-### 🤖 Telegram Bot (`Python / aiogram 3`)
-- **Multi-source downloading**: Search by text or paste links from **Spotify** (tracks, albums, playlists), **YouTube**, **YouTube Music**, and **SoundCloud**.
-- **Smart matching & speed**: Fast path via `ytmusicapi` + `yt-dlp` (with Node.js 22 V8 JIT & persistent cache) downloads native `.m4a` streams with zero `ffmpeg` transcoding; instant delivery (`⚡`) for cached tracks.
-- **Instant playlist sync**: Adding or removing a track in Telegram chat immediately updates the open Mini App via **Server-Sent Events (SSE)** — no page reload required.
-- **Artist blacklist**: Word-boundary filtering via `lists/blacklist.txt`.
-- **Admin monitoring & alerts**: Built-in `/server` dashboard (CPU, RAM/Swap, Disk, SQLite, Go cache hit-rate, Elixir active rooms) + automatic Telegram alerts for expired YouTube `cookies.txt` or microservice downtime.
+### 🤖 Telegram Bot
+- **Search & download from anywhere**: Search by song/artist name or paste links from **Spotify** (tracks, albums, playlists), **YouTube**, **YouTube Music**, and **SoundCloud**.
+- **Instant cache**: Previously downloaded tracks are delivered immediately (`⚡`) without waiting.
+- **Live playlist sync**: Tracks added or removed in Telegram chat appear in your open player instantly — no page reload needed.
+- **Artist blacklist**: Automatically blocks unwanted artists listed in `lists/blacklist.txt`.
+- **Admin tools & alerts**: Live `/server` status dashboard, usage `/stats`, cache management (`/delcache`, `/recache`, `/seed`, `/preload`), and automatic Telegram alerts if YouTube cookies expire or a service goes down.
 
-### 📱 Telegram Mini App & Offline PWA (`Vanilla JS / 8 Modular Scripts`)
-- **Full-featured audio player**: Mini-player & fullscreen player with smooth seek bars, shuffle, repeat, playback speed, audio fade-in/out, sleep timer, desktop volume slider, and MediaSession lock-screen controls.
-- **Dynamic fullscreen visuals**: Dominant color extraction from album art + **6 ambient background modes** (*Mesh, Aurora, Bokeh Canvas, Parallax, Drift, Static*) and optional cover aura.
+### 📱 Mini App & Offline PWA
+- **Modern audio player**: Mini-player and fullscreen player with shuffle, repeat, playback speed, smooth fade-in/out, sleep timer, desktop volume slider, and lock-screen controls.
+- **Dynamic fullscreen visuals**: Background colors adapt to each album cover with **6 ambient styles** (*Mesh, Aurora, Bokeh, Parallax, Drift, Static*) and an optional cover glow.
 - **Custom playlists & gestures**:
-  - Create, rename, emoji-tag, and reorder playlists & tracks (Drag & Drop).
-  - Swipe actions on track cards (quick playlist picker / delete with Undo toast) and long-press context menu.
-  - Platform-aware search (expandable `Ctrl+F` / `/` header search on desktop; scrollable search slot on mobile).
-  - Automatic touchpad natural-scrolling vs. mouse-wheel detection for closing sheets and opening/closing the player.
-- **Personal Listening Stats (Wrapped-style)**: Tracks actual active listening time (30-second threshold; pauses and buffering excluded) with Top Artists, Top Tracks, and total time across **7 days / 30 days / All Time**.
-- **Standalone PWA & Airplane-Mode Offline Playback**:
-  - Install directly to Home Screen on Android, iOS, or Desktop via `/app` (stateless HMAC-signed session cookie).
-  - Service Worker caches the app shell; **IndexedDB** stores downloaded tracks, covers, and playlist snapshots for 100% offline listening.
+  - Create, rename, pick emojis, and reorder playlists or tracks via Drag & Drop.
+  - Swipe track cards to add to a playlist or delete (with an Undo button), plus a long-press menu.
+  - Fast search (`Ctrl+F` / `/` on desktop; collapsible search bar on mobile) and natural touchpad/mouse-wheel gestures.
+- **Personal Listening Stats**: Wrapped-style summary with listening time, Top Artists, and Top Tracks across **7 days, 30 days, and All Time** (counts active playback over 30 seconds; pauses are excluded).
+- **Offline mode (PWA)**: Install SpotyBoty to your Home Screen via `/app` on Android, iOS, or Desktop, save tracks or entire playlists offline, and listen even in airplane mode.
 
-### ⚡ High-Performance Media Gateway (`Go 1.24`)
-- Dedicated `/api/stream` and `/api/cover` service written in Go (`CGO_ENABLED=0`, ~11 MB binary, ~25 MB RAM).
-- **2 GB Disk LRU Audio Cache**: Serves repeated plays, seeks, and Jam room streams directly from disk via zero-copy `sendfile` (`5–15 ms` response time).
-- **`singleflight` deduplication**: Multiple concurrent listeners or Range requests trigger only a single Telegram Bot API download.
-- **HMAC token verification** & read-only SQLite WAL lookup with in-memory caching.
-
-### 🎶 Real-Time Jam Listening Rooms (`Elixir / Phoenix Channels`)
-- Synchronized group listening right inside Telegram via deep links (`https://t.me/<bot>?startapp=room_<id>`).
-- **One isolated `GenServer` per room** under `DynamicSupervisor` with automatic host transfer and 5-minute idle cleanup.
-- **`Phoenix.Presence`** for live online listener lists.
-- **NTP-style clock offset sync**, smooth playback drift correction (`playbackRate` nudging / hard seek), host-only or collaborative control modes, and automatic WebSocket reconnect with exponential backoff.
-- Cryptographic Telegram `initData` HMAC-SHA256 verification with 24-hour `auth_date` expiry.
+### 🎧 Jam Listening Rooms
+- **Listen together in sync**: Create a room, send a Telegram invite link, and listen to the same track in sync with friends.
+- **Live listener list**: See who is online in the room in real time.
+- **Flexible control**: Switch between **Host-only** and **Everyone can control** modes, with automatic host handoff if the host leaves and automatic reconnect on brief network drops.
 
 ---
 
 ## 📸 Screenshots
 
-| Playlist & Mini-Player | Fullscreen Ambient Player | Jam Listening Room (Elixir) |
+| Playlist & Mini-Player | Fullscreen Ambient Player | Jam Listening Room |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/playlist.png" alt="Playlist" width="250"> | <img src="docs/screenshots/fullscreen.png" alt="Fullscreen Player" width="250"> | <img src="docs/screenshots/jam-room.png" alt="Jam Room" width="250"> |
 
@@ -53,7 +42,9 @@ A self-hosted **Telegram Music Bot**, **Telegram Mini App**, and **Offline-capab
 
 ---
 
-## 🏗 Architecture
+## 🏗 Technical Architecture
+
+SpotyBoty splits responsibilities across three lightweight containers behind Nginx, sharing a single **SQLite (WAL)** database and `./data/` volume:
 
 ```mermaid
 flowchart LR
@@ -68,6 +59,11 @@ flowchart LR
     Go <--> Disk[("./data/audio_cache\n./data/covers_cache")]
     Py <--> Disk
 ```
+
+- **Python (`spotyboty`, `:8080`)**: `aiogram 3` + `aiohttp` + `aiosqlite`. Downloads native `.m4a` audio via `ytmusicapi` + `yt-dlp` (with **Node.js 22 V8 JIT** and persistent cache, zero `ffmpeg` transcoding), streams live playlist updates over **SSE** (`/api/events`), serves stateless HMAC-signed **PWA session cookies** (`sb_session`), and extracts both MP3 (ID3) and M4A/MP4 metadata.
+- **Go (`media_go`, `:4100`)**: Dedicated `/api/stream` & `/api/cover` gateway (`CGO_ENABLED=0`, ~11 MB static binary, ~25 MB RAM). Uses a **2 GB disk LRU audio cache**, zero-copy `sendfile` (`5–15 ms` seeks & replays), `singleflight` download deduplication, HMAC token verification, and read-only SQLite WAL lookups.
+- **Elixir (`rooms_elixir`, `:4000`)**: `Phoenix Channels v2` + `Bandit` + `Phoenix.Presence` (~15 MB RAM). Runs one isolated `GenServer` per room under `DynamicSupervisor` with 5-minute idle cleanup, NTP-style clock offset sync, smooth `playbackRate` drift correction, and Telegram `initData` HMAC-SHA256 verification with 24-hour `auth_date` expiry.
+- **Frontend (`web/static/`)**: Zero-bundler vanilla JS split into 8 focused modules (`core`, `settings`, `playlists`, `stats`, `ambient`, `player`, `rooms`, `offline`) + **Service Worker** (`/sw.js`) and **IndexedDB** offline cache.
 
 ---
 
@@ -96,6 +92,7 @@ spotyboty/
 │           └── offline.js     # IndexedDB offline cache & PWA install
 ├── media_go/                  # Go media proxy & 2 GB disk LRU cache
 ├── rooms_elixir/              # Elixir Phoenix Channels + Presence Jam service
+├── docs/                      # GitHub Pages preview site & screenshots
 ├── lists/                     # Artist blacklist & top songs
 ├── docker-compose.yml         # 3-container production stack
 └── .github/workflows/         # Automated tests, GHCR cloud builds & SSH deploy
