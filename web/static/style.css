@@ -3114,6 +3114,7 @@ body.is-offline .track-item.offline-unavailable {
 
 .eq-panel.eq-disabled {
     opacity: 0.45;
+    pointer-events: none;
 }
 
 .eq-topbar {

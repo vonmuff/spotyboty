@@ -360,6 +360,10 @@ function syncAudioFxUI() {
     if (eqPanel) eqPanel.classList.toggle('eq-disabled', !eqOn);
     if (eqPresetSelect) {
         eqPresetSelect.value = (activePreset === 'custom' || EQ_PRESETS[activePreset]) ? activePreset : 'flat';
+        eqPresetSelect.disabled = !eqOn;
+    }
+    if (eqResetBtn) {
+        eqResetBtn.disabled = !eqOn;
     }
 
     renderEqGraph(bands);
@@ -372,15 +376,11 @@ function syncAudioFxUI() {
 }
 
 function setEqBandValue(idx, db, save = false) {
+    if (!userSettings.eqEnabled) return;
     const bands = getNormalizedEqBands();
     bands[idx] = Math.max(-12, Math.min(12, Math.round(db * 2) / 2));
     userSettings.eqBands = bands;
     userSettings.eqPreset = 'custom';
-    if (!userSettings.eqEnabled) {
-        userSettings.eqEnabled = true;
-    }
-    if (optAudioEq) optAudioEq.checked = true;
-    if (eqPanel) eqPanel.classList.remove('eq-disabled');
     if (eqPresetSelect) eqPresetSelect.value = 'custom';
     renderEqGraph(bands);
     updateEqTooltip(idx, bands[idx]);
@@ -391,6 +391,7 @@ function setEqBandValue(idx, db, save = false) {
 
 if (eqGraphWrap) {
     eqGraphWrap.addEventListener('pointerdown', (e) => {
+        if (!userSettings.eqEnabled) return;
         if (e.button !== undefined && e.button !== 0) return;
         const rect = eqGraphWrap.getBoundingClientRect();
         if (!rect.width) return;
@@ -440,6 +441,7 @@ if (eqGraphWrap) {
 
     // Двойной клик по точке — сброс этой полосы в 0 dB
     eqGraphWrap.addEventListener('dblclick', (e) => {
+        if (!userSettings.eqEnabled) return;
         const dotEl = e.target && e.target.closest ? e.target.closest('.eq-dot') : null;
         if (!dotEl || dotEl.dataset.bandIdx === undefined) return;
         const idx = parseInt(dotEl.dataset.bandIdx, 10);
@@ -482,13 +484,11 @@ if (optLoudnessNorm) {
 
 if (eqPresetSelect) {
     eqPresetSelect.addEventListener('change', () => {
+        if (!userSettings.eqEnabled) return;
         const preset = eqPresetSelect.value;
         if (!EQ_PRESETS[preset]) return;
         userSettings.eqPreset = preset;
         userSettings.eqBands = [...EQ_PRESETS[preset]];
-        if (!userSettings.eqEnabled) {
-            userSettings.eqEnabled = true;
-        }
         saveUserSettings();
         ensureAudioFxReady();
         syncAudioFxUI();
@@ -498,6 +498,7 @@ if (eqPresetSelect) {
 
 if (eqResetBtn) {
     eqResetBtn.addEventListener('click', () => {
+        if (!userSettings.eqEnabled) return;
         userSettings.eqPreset = 'flat';
         userSettings.eqBands = [...EQ_PRESETS.flat];
         saveUserSettings();
