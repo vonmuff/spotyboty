@@ -2,9 +2,17 @@ const SHELL_CACHE = 'spotyboty-shell-__ASSET_V__';
 const CORE_ASSETS = [
     '/',
     '/static/style.css?v=__ASSET_V__',
-    '/static/app.js?v=__ASSET_V__',
+    '/static/js/core.js?v=__ASSET_V__',
+    '/static/js/settings.js?v=__ASSET_V__',
+    '/static/js/playlists.js?v=__ASSET_V__',
+    '/static/js/stats.js?v=__ASSET_V__',
+    '/static/js/ambient.js?v=__ASSET_V__',
+    '/static/js/player.js?v=__ASSET_V__',
+    '/static/js/rooms.js?v=__ASSET_V__',
+    '/static/js/offline.js?v=__ASSET_V__',
     '/static/manifest.json',
-    '/static/icon.svg',
+    '/static/icon-192.png',
+    '/static/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
