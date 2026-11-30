@@ -24,11 +24,13 @@ jobs:
 
       - name: Verify JS syntax & DOM IDs
         run: |
-          node --check web/static/app.js
+          for f in web/static/js/*.js web/static/sw.js; do
+            node --check "$f"
+          done
           python3 - << 'PY'
-          import re
+          import glob, re
           html = open("web/static/playlist.html", encoding="utf-8").read()
-          js = open("web/static/app.js", encoding="utf-8").read()
+          js = "\n".join(open(p, encoding="utf-8").read() for p in sorted(glob.glob("web/static/js/*.js")))
           ids = set(re.findall(r'id="([^"]+)"', html))
           refs = set(re.findall(r"getElementById\(['\"]([^'\"]+)['\"]\)", js))
           missing = sorted(refs - ids - {"emptyAddTracksBtn"})
