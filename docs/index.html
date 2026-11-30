@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpotyBoty — Telegram Music Bot, Mini App &amp; Offline PWA</title>
+  <meta name="description" content="Self-hosted Telegram Music Bot, Mini App, and Offline PWA powered by Python, Go, and Elixir in ~70 MB RAM.">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <style>
+    :root {
+      --crust: #11111b;
+      --mantle: #181825;
+      --base: #1e1e2e;
+      --surface0: #313244;
+      --surface1: #45475a;
+      --text: #cdd6f4;
+      --subtext: #a6adc8;
+      --teal: #94e2d5;
+      --blue: #89b4fa;
+      --lavender: #b4befe;
+      --mauve: #cba6f7;
+      --pink: #f5c2e7;
+      --green: #a6e3a1;
+      --border: rgba(180, 190, 254, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--crust);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    /* Ambient Hero Backdrop */
+    .bg-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(600px 420px at 15% 10%, rgba(148, 226, 213, 0.11), transparent 70%),
+        radial-gradient(650px 460px at 85% 15%, rgba(203, 166, 247, 0.13), transparent 70%),
+        radial-gradient(500px 400px at 50% 80%, rgba(137, 180, 250, 0.08), transparent 70%);
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navbar */
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 0;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.3px;
+    }
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      box-shadow: 0 4px 16px rgba(180, 190, 254, 0.18);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+    .nav-links a {
+      color: var(--subtext);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      transition: color 0.18s;
+    }
+    .nav-links a:hover { color: var(--text); }
+
+    /* Hero */
+    .hero {
+      text-align: center;
+      padding: 46px 0 36px;
+    }
+    .eq-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 15px;
+      border-radius: 99px;
+      background: rgba(30, 30, 46, 0.85);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--lavender);
+      margin-bottom: 22px;
+    }
+    .eq-bars {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 16px;
+    }
+    .eq-bars span {
+      width: 3px;
+      border-radius: 99px;
+      animation: eqPulse 1.2s ease-in-out infinite;
+    }
+    .eq-bars span:nth-child(1) { height: 7px;  background: var(--teal);     animation-delay: 0.0s; }
+    .eq-bars span:nth-child(2) { height: 13px; background: var(--blue);     animation-delay: 0.15s; }
+    .eq-bars span:nth-child(3) { height: 16px; background: var(--lavender); animation-delay: 0.3s; }
+    .eq-bars span:nth-child(4) { height: 11px; background: var(--mauve);    animation-delay: 0.45s; }
+    .eq-bars span:nth-child(5) { height: 8px;  background: var(--pink);     animation-delay: 0.6s; }
+    @keyframes eqPulse {
+      0%, 100% { transform: scaleY(0.55); opacity: 0.8; }
+      50%      { transform: scaleY(1.0);  opacity: 1; }
+    }
+
+    h1 {
+      font-size: clamp(34px, 5.5vw, 56px);
+      font-weight: 850;
+      line-height: 1.1;
+      letter-spacing: -1.4px;
+      margin-bottom: 18px;
+    }
+    .grad-text {
+      background: linear-gradient(95deg, var(--teal), var(--blue), var(--lavender), var(--mauve), var(--pink));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      max-width: 650px;
+      margin: 0 auto 30px;
+      font-size: 17px;
+      color: var(--subtext);
+    }
+
+    .hero-cta {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 44px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--blue), var(--mauve));
+      color: var(--crust);
+      box-shadow: 0 10px 28px rgba(137, 180, 250, 0.28);
+    }
+    .btn-secondary {
+      background: var(--base);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--surface0); }
+
+    /* Metrics Strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 72px;
+    }
+    .metric-card {
+      background: rgba(24, 24, 37, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 16px;
+      text-align: center;
+    }
+    .metric-val {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.5px;
+    }
+    .metric-lbl {
+      font-size: 12px;
+      color: var(--subtext);
+      margin-top: 3px;
+    }
+
+    /* Section Headers */
+    section { padding: 34px 0 56px; }
+    .sec-title {
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.7px;
+      margin-bottom: 10px;
+      text-align: center;
+    }
+    .sec-sub {
+      text-align: center;
+      color: var(--subtext);
+      max-width: 600px;
+      margin: 0 auto 38px;
+      font-size: 15px;
+    }
+
+    /* Interactive Phone Showcase */
+    .showcase {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 36px;
+      align-items: center;
+    }
+    .tab-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tab-btn {
+      text-align: left;
+      background: rgba(24, 24, 37, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 18px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
+    }
+    .tab-btn:hover {
+      background: rgba(30, 30, 46, 0.95);
+      border-color: rgba(180, 190, 254, 0.28);
+    }
+    .tab-btn.active {
+      background: rgba(49, 50, 68, 0.65);
+      border-color: var(--blue);
+      box-shadow: 0 8px 24px rgba(137, 180, 250, 0.14);
+    }
+    .tab-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+    .tab-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: rgba(137, 180, 250, 0.14);
+      color: var(--blue);
+    }
+    .tab-desc {
+      font-size: 13px;
+      color: var(--subtext);
+      line-height: 1.45;
+    }
+
+    .phone-wrap {
+      display: flex;
+      justify-content: center;
+    }
+    .phone-frame {
+      position: relative;
+      width: 290px;
+      padding: 10px;
+      border-radius: 34px;
+      background: linear-gradient(160deg, #313244, #181825);
+      border: 1px solid rgba(205, 214, 244, 0.14);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.65),
+        0 0 60px rgba(137, 180, 250, 0.12);
+    }
+    .phone-screen {
+      position: relative;
+      border-radius: 25px;
+      overflow: hidden;
+      background: var(--mantle);
+      aspect-ratio: 460 / 982;
+    }
+    .phone-screen img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transform: scale(1.015);
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+    .phone-screen img.active {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Architecture Cards */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .arch-card {
+      background: rgba(24, 24, 37, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .arch-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .arch-card.py::before { background: linear-gradient(90deg, var(--blue), var(--teal)); }
+    .arch-card.go::before { background: linear-gradient(90deg, var(--teal), var(--green)); }
+    .arch-card.ex::before { background: linear-gradient(90deg, var(--mauve), var(--pink)); }
+    .arch-pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 12px;
+      background: var(--base);
+      color: var(--lavender);
+      border: 1px solid var(--border);
+    }
+    .arch-card h3 {
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+    .arch-card p {
+      font-size: 14px;
+      color: var(--subtext);
+      margin-bottom: 14px;
+    }
+    .arch-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .arch-list li::before {
+      content: "› ";
+      color: var(--blue);
+      font-weight: 800;
+    }
+
+    /* Feature Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .feat-card {
+      background: rgba(24, 24, 37, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+    .feat-icon {
+      font-size: 22px;
+      margin-bottom: 10px;
+    }
+    .feat-card h4 {
+      font-size: 15px;
+      font-weight: 750;
+      margin-bottom: 6px;
+    }
+    .feat-card p {
+      font-size: 13px;
+      color: var(--subtext);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 44px;
+      margin-top: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--subtext);
+    }
+    footer a {
+      color: var(--lavender);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 860px) {
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .showcase { grid-template-columns: 1fr; }
+      .phone-wrap { order: -1; }
+      .arch-grid, .feat-grid { grid-template-columns: 1fr; }
+      .nav-links { gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <div class="container">
+    <nav>
+      <a class="brand" href="#">
+        <img src="icon-192.png" alt="SpotyBoty Icon">
+        <span>SpotyBoty</span>
+      </a>
+      <div class="nav-links">
+        <a href="#preview">Preview</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#features">Features</a>
+        <a href="https://github.com/vonmuff/spotyboty" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="eq-badge">
+        <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>Python · Go · Elixir · Offline PWA</span>
+      </div>
+      <h1>Your Self-Hosted <span class="grad-text">Music Player</span><br>Inside Telegram &amp; Offline</h1>
+      <p class="hero-sub">
+        A fast Telegram Music Bot, rich Mini App, real-time Jam Rooms, and airplane-mode PWA —
+        engineered as a 3-language polyglot stack running in ~70 MB of RAM on a 1 GB VM.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/vonmuff/spotyboty" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.94c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          View on GitHub
+        </a>
+        <a class="btn btn-secondary" href="#preview">Interactive Preview ↓</a>
+      </div>
+
+      <div class="metrics">
+        <div class="metric-card">
+          <div class="metric-val">~70 MB</div>
+          <div class="metric-lbl">Total RAM (Py + Go + Elixir)</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">5–15 ms</div>
+          <div class="metric-lbl">Go Disk LRU Cache Sendfile</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">Real-Time</div>
+          <div class="metric-lbl">Elixir Phoenix Jam Rooms</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">Offline</div>
+          <div class="metric-lbl">PWA + IndexedDB Playback</div>
+        </div>
+      </div>
+    </header>
+
+    <section id="preview">
+      <h2 class="sec-title">Interactive App Preview</h2>
+      <p class="sec-sub">Click any screen below to explore the live Telegram Mini App, Jam Rooms, Wrapped Stats, and Server Monitor.</p>
+
+      <div class="showcase">
+        <div class="tab-list" id="previewTabs" role="tablist">
+          <button class="tab-btn active" data-screen="playlist" role="tab" aria-selected="true">
+            <div class="tab-head"><span>🎵 Playlist &amp; Mini-Player</span><span class="tab-tag">SSE Sync</span></div>
+            <div class="tab-desc">Custom playlists, drag &amp; drop reordering, swipe actions, instant SSE updates from bot chat, and smooth mini-player bar.</div>
+          </button>
+          <button class="tab-btn" data-screen="fullscreen" role="tab" aria-selected="false">
+            <div class="tab-head"><span>✨ Fullscreen Ambient Player</span><span class="tab-tag">6 Modes</span></div>
+            <div class="tab-desc">Dynamic dominant cover color extraction with 6 GPU-friendly ambient styles (Mesh, Aurora, Bokeh Canvas, Parallax, Drift, Static).</div>
+          </button>
+          <button class="tab-btn" data-screen="jam" role="tab" aria-selected="false">
+            <div class="tab-head"><span>🎧 Jam Listening Rooms</span><span class="tab-tag">Elixir</span></div>
+            <div class="tab-desc">Synchronized group listening via Telegram deep links with Phoenix.Presence, NTP clock offset sync, and automatic host handoff.</div>
+          </button>
+          <button class="tab-btn" data-screen="stats" role="tab" aria-selected="false">
+            <div class="tab-head"><span>📊 Wrapped Listening Stats</span><span class="tab-tag">SQLite</span></div>
+            <div class="tab-desc">Accurate active playback timer (30s threshold, pauses excluded) with Top Artists, Top Tracks, and 7d / 30d / All-Time filters.</div>
+          </button>
+          <button class="tab-btn" data-screen="settings" role="tab" aria-selected="false">
+            <div class="tab-head"><span>⚙️ Settings &amp; Offline PWA</span><span class="tab-tag">IndexedDB</span></div>
+            <div class="tab-desc">Sleep timer, playback speed, audio fade, accent palette, and one-tap standalone PWA install with airplane-mode offline storage.</div>
+          </button>
+          <button class="tab-btn" data-screen="monitor" role="tab" aria-selected="false">
+            <div class="tab-head"><span>🖥 Live Server Monitor</span><span class="tab-tag">/server</span></div>
+            <div class="tab-desc">Real-time CPU, RAM, Swap, Disk, Go LRU cache hit-rate, and Elixir active rooms right inside Telegram with downtime alerts.</div>
+          </button>
+        </div>
+
+        <div class="phone-wrap">
+          <div class="phone-frame">
+            <div class="phone-screen" id="phoneScreen">
+              <img src="screenshots/playlist.png"     data-screen="playlist"   alt="Playlist and Mini-Player" class="active">
+              <img src="screenshots/fullscreen.png"   data-screen="fullscreen" alt="Fullscreen Ambient Player">
+              <img src="screenshots/jam-room.png"     data-screen="jam"        alt="Elixir Jam Listening Room">
+              <img src="screenshots/stats.png"        data-screen="stats"      alt="Wrapped Listening Stats">
+              <img src="screenshots/settings-pwa.png" data-screen="settings"   alt="Settings and Offline PWA">
+              <img src="screenshots/monitor.png"      data-screen="monitor"    alt="Admin Server Monitor">
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2 class="sec-title">Polyglot Microservices Architecture</h2>
+      <p class="sec-sub">Every language handles what it does best — isolated containers behind Nginx sharing a single SQLite WAL database.</p>
+
+      <div class="arch-grid">
+        <div class="arch-card py">
+          <span class="arch-pill">Python 3.11 · :8080</span>
+          <h3>Bot &amp; Core API</h3>
+          <p>Handles Telegram interactions, downloading pipelines, REST API, SSE live sync, and PWA session cookies.</p>
+          <ul class="arch-list">
+            <li>aiogram 3 + aiohttp + aiosqlite (WAL)</li>
+            <li>yt-dlp + Node 22 V8 JIT (0s ffmpeg)</li>
+            <li>Spotify, YouTube &amp; SoundCloud</li>
+            <li>Proactive Telegram admin alerts</li>
+          </ul>
+        </div>
+
+        <div class="arch-card go">
+          <span class="arch-pill">Go 1.24 · :4100</span>
+          <h3>Media Gateway &amp; LRU Cache</h3>
+          <p>Dedicated streaming proxy for <code>/api/stream</code> and <code>/api/cover</code> with zero-copy disk delivery.</p>
+          <ul class="arch-list">
+            <li>11 MB static binary (~25 MB RAM)</li>
+            <li>2 GB bounded disk LRU audio cache</li>
+            <li>singleflight request deduplication</li>
+            <li>HMAC token verification &amp; Range seeks</li>
+          </ul>
+        </div>
+
+        <div class="arch-card ex">
+          <span class="arch-pill">Elixir · :4000</span>
+          <h3>Real-Time Jam Rooms</h3>
+          <p>Fault-tolerant WebSocket synchronization for group listening rooms directly inside Telegram.</p>
+          <ul class="arch-list">
+            <li>Phoenix Channels v2 + Bandit (~15 MB RAM)</li>
+            <li>One isolated GenServer per room</li>
+            <li>Phoenix.Presence live online list</li>
+            <li>NTP clock offset &amp; drift correction</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2 class="sec-title">Engineered for Daily Use</h2>
+      <p class="sec-sub">Zero frontend bundlers, automated cloud builds in GHCR, and obsessive UX polish across mobile and desktop.</p>
+
+      <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-icon">✈️</div>
+          <h4>True Offline PWA</h4>
+          <p>Install via <code>/app</code> on Android, iOS, or Desktop. Service Worker caches the shell; IndexedDB stores tracks &amp; covers for airplane mode.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">⚡</div>
+          <h4>Live SSE Sync</h4>
+          <p>Adding a track in Telegram chat pushes an instant event over <code>/api/events</code> so it appears in your open player immediately.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">🎨</div>
+          <h4>Dynamic Ambient Visuals</h4>
+          <p>Extracts dominant cover colors to power 6 GPU-friendly fullscreen backgrounds with smooth crossfades and zero layout shift.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">🧩</div>
+          <h4>8 Modular JS Files</h4>
+          <p>Clean zero-bundler modular frontend (<code>core</code>, <code>player</code>, <code>playlists</code>, <code>rooms</code>, <code>offline</code>, <code>stats</code>, <code>settings</code>, <code>ambient</code>).</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">🖱️</div>
+          <h4>Smart Desktop &amp; Mobile UX</h4>
+          <p>Auto-detects touchpad natural scroll vs. mouse wheel, <code>Ctrl+F</code> / <code>/</code> search toggle, swipe actions, and undo-delete toast.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">🚀</div>
+          <h4>CI &amp; Cloud GHCR Builds</h4>
+          <p>GitHub Actions runs Python, JS, DOM ID, Go, and Elixir tests, builds Go &amp; Elixir images in the cloud, and deploys cleanly over SSH.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>SpotyBoty — Personal Music Bot, Mini App &amp; Offline PWA</span>
+      <a href="https://github.com/vonmuff/spotyboty" target="_blank" rel="noopener">github.com/vonmuff/spotyboty</a>
+    </footer>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('#previewTabs .tab-btn');
+    const imgs = document.querySelectorAll('#phoneScreen img');
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.screen;
+        tabs.forEach((t) => {
+          const active = t === btn;
+          t.classList.toggle('active', active);
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        imgs.forEach((img) => {
+          img.classList.toggle('active', img.dataset.screen === key);
+        });
+      });
+    });
+  </script>
+</body>
+</html>
