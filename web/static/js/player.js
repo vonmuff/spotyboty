@@ -113,6 +113,7 @@ function playTrackById(fileId, shouldScroll = false) {
         if (switchSeq !== audioSwitchSeq) return;
         audio.src = resolvedSrc;
         applyPlaybackRate();
+        if (typeof applyAudioFxForTrack === 'function') applyAudioFxForTrack(track);
         saveLastTrackState(true);
         const targetVol = getTargetVolume();
         const playPromise = audio.play();

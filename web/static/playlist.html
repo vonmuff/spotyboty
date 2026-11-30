@@ -284,6 +284,79 @@
             </div>
 
             <div class="settings-group">
+                <div class="settings-group-title">🎚 Звук и эквалайзер</div>
+
+                <div class="settings-section">
+                    <div class="settings-list">
+                        <label class="setting-row">
+                            <span class="setting-text">
+                                <span class="setting-title">Эквалайзер (5 полос)</span>
+                                <span class="setting-desc">Настройка частот + мягкий лимитер без хрипов</span>
+                            </span>
+                            <input type="checkbox" id="optAudioEq" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                        </label>
+                        <label class="setting-row">
+                            <span class="setting-text">
+                                <span class="setting-title">Нормализация громкости <span id="eqLoudnessBadge" class="sleep-badge"></span></span>
+                                <span class="setting-desc">Выравнивает тихие и громкие треки (EBU R128)</span>
+                            </span>
+                            <input type="checkbox" id="optLoudnessNorm" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="eqPanel" class="eq-panel eq-disabled">
+                    <div id="eqPresetsRow" class="eq-presets-row">
+                        <button class="eq-preset-btn active" data-eq-preset="flat" type="button">Ровный</button>
+                        <button class="eq-preset-btn" data-eq-preset="bass" type="button">Бас</button>
+                        <button class="eq-preset-btn" data-eq-preset="vocal" type="button">Вокал</button>
+                        <button class="eq-preset-btn" data-eq-preset="electronic" type="button">Электро</button>
+                        <button class="eq-preset-btn" data-eq-preset="rock" type="button">Рок</button>
+                        <button class="eq-preset-btn" data-eq-preset="night" type="button">Ночной</button>
+                    </div>
+                    <div class="eq-bands-grid">
+                        <div class="eq-band">
+                            <span id="eqVal0" class="eq-val">0</span>
+                            <div class="eq-slider-box">
+                                <input id="eqBand0" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="60 Гц">
+                            </div>
+                            <span class="eq-freq">60</span>
+                        </div>
+                        <div class="eq-band">
+                            <span id="eqVal1" class="eq-val">0</span>
+                            <div class="eq-slider-box">
+                                <input id="eqBand1" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="230 Гц">
+                            </div>
+                            <span class="eq-freq">230</span>
+                        </div>
+                        <div class="eq-band">
+                            <span id="eqVal2" class="eq-val">0</span>
+                            <div class="eq-slider-box">
+                                <input id="eqBand2" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="910 Гц">
+                            </div>
+                            <span class="eq-freq">910</span>
+                        </div>
+                        <div class="eq-band">
+                            <span id="eqVal3" class="eq-val">0</span>
+                            <div class="eq-slider-box">
+                                <input id="eqBand3" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="3.6 кГц">
+                            </div>
+                            <span class="eq-freq">3.6k</span>
+                        </div>
+                        <div class="eq-band">
+                            <span id="eqVal4" class="eq-val">0</span>
+                            <div class="eq-slider-box">
+                                <input id="eqBand4" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="12 кГц">
+                            </div>
+                            <span class="eq-freq">12k</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-group">
                 <div class="settings-group-title">🎨 Внешний вид и плеер</div>
 
                 <div class="settings-section">
@@ -707,6 +780,7 @@
 
     <script defer src="/static/js/core.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/settings.js?v=__ASSET_V__"></script>
+    <script defer src="/static/js/audio_fx.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/playlists.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/stats.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/ambient.js?v=__ASSET_V__"></script>

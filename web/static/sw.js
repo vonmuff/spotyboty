@@ -4,6 +4,7 @@ const CORE_ASSETS = [
     '/static/style.css?v=__ASSET_V__',
     '/static/js/core.js?v=__ASSET_V__',
     '/static/js/settings.js?v=__ASSET_V__',
+    '/static/js/audio_fx.js?v=__ASSET_V__',
     '/static/js/playlists.js?v=__ASSET_V__',
     '/static/js/stats.js?v=__ASSET_V__',
     '/static/js/ambient.js?v=__ASSET_V__',

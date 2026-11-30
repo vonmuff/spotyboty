@@ -95,6 +95,7 @@ if (volumeMuteBtn) {
 
 function playWithFade() {
     cancelAudioFade();
+    if (typeof ensureAudioFxReady === 'function') ensureAudioFxReady();
     audio.playbackRate = Number(userSettings.playbackRate) || 1;
     const targetVol = getTargetVolume();
     if (!userSettings.audioFade || targetVol <= 0.05) {
@@ -248,6 +249,7 @@ function syncSettingsUI() {
     optReducedMotion.checked = Boolean(userSettings.reducedMotion);
     optHaptic.checked = Boolean(userSettings.haptic);
     if (optMobileFullscreen) optMobileFullscreen.checked = Boolean(userSettings.mobileFullscreen);
+    if (typeof syncAudioFxUI === 'function') syncAudioFxUI();
 }
 
 function openSettings() {
@@ -297,6 +299,7 @@ function renderSettingsSwipeFrame() {
 
 settingsSheet.addEventListener('touchstart', (e) => {
     if (!isSettingsOpen || e.touches.length !== 1) return;
+    if (e.target && e.target.closest && e.target.closest('input[type="range"]')) return;
     if (settingsSheet.scrollTop > 0) return;
     stSwipeStartY = e.touches[0].clientY;
     stSwipeStartTime = Date.now();
