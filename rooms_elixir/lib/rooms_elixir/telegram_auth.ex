@@ -4,6 +4,8 @@ defmodule RoomsElixir.TelegramAuth do
   Matches Telegram Bot API specification and aiogram's `safe_parse_webapp_init_data`.
   """
 
+  @max_auth_age_sec 24 * 3600
+
   @spec verify(String.t(), String.t()) :: {:ok, map()} | {:error, atom()}
   def verify(init_data, bot_token)
       when is_binary(init_data) and is_binary(bot_token) and byte_size(init_data) > 0 and
@@ -27,7 +29,9 @@ defmodule RoomsElixir.TelegramAuth do
           |> Base.encode16(case: :lower)
 
         if Plug.Crypto.secure_compare(String.downcase(received_hash), expected_hash) do
-          extract_user(rest)
+          with :ok <- check_auth_date(rest) do
+            extract_user(rest)
+          end
         else
           {:error, :invalid_signature}
         end
@@ -35,6 +39,19 @@ defmodule RoomsElixir.TelegramAuth do
   end
 
   def verify(_, _), do: {:error, :invalid_input}
+
+  defp check_auth_date(%{"auth_date" => raw}) when is_binary(raw) do
+    case Integer.parse(raw) do
+      {ts, ""} ->
+        now = System.system_time(:second)
+        if now - ts <= @max_auth_age_sec, do: :ok, else: {:error, :expired}
+
+      _ ->
+        {:error, :invalid_auth_date}
+    end
+  end
+
+  defp check_auth_date(_), do: {:error, :missing_auth_date}
 
   defp extract_user(%{"user" => user_json}) when is_binary(user_json) do
     case Jason.decode(user_json) do

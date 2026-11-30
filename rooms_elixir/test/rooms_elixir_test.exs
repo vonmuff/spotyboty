@@ -3,10 +3,11 @@ defmodule RoomsElixirTest do
 
   alias RoomsElixir.{RoomServer, TelegramAuth}
 
-  test "TelegramAuth verifies valid HMAC-SHA256 initData and rejects tampered data" do
+  test "TelegramAuth verifies valid HMAC-SHA256 initData and rejects tampered or expired data" do
     bot_token = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
     user_json = Jason.encode!(%{"id" => 42, "first_name" => "Alex", "username" => "alex_dev"})
-    params = [{"auth_date", "1700000000"}, {"user", user_json}]
+    fresh_ts = Integer.to_string(System.system_time(:second))
+    params = [{"auth_date", fresh_ts}, {"user", user_json}]
     data_check_string = Enum.map_join(params, "\n", fn {k, v} -> "#{k}=#{v}" end)
     secret_key = :crypto.mac(:hmac, :sha256, "WebAppData", bot_token)
     hash = :crypto.mac(:hmac, :sha256, secret_key, data_check_string) |> Base.encode16(case: :lower)
@@ -14,6 +15,13 @@ defmodule RoomsElixirTest do
     init_data = URI.encode_query(params ++ [{"hash", hash}])
     assert {:ok, %{user_id: 42, name: "Alex", username: "alex_dev"}} = TelegramAuth.verify(init_data, bot_token)
     assert {:error, :invalid_signature} = TelegramAuth.verify(init_data <> "x", bot_token)
+
+    # Expired auth_date (> 24h) must be rejected
+    old_params = [{"auth_date", "1700000000"}, {"user", user_json}]
+    old_dcs = Enum.map_join(old_params, "\n", fn {k, v} -> "#{k}=#{v}" end)
+    old_hash = :crypto.mac(:hmac, :sha256, secret_key, old_dcs) |> Base.encode16(case: :lower)
+    old_init_data = URI.encode_query(old_params ++ [{"hash", old_hash}])
+    assert {:error, :expired} = TelegramAuth.verify(old_init_data, bot_token)
   end
 
   test "RoomServer syncs track, playback, permissions, and host transfer" do
