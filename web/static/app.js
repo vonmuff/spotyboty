@@ -5062,7 +5062,21 @@ function applyPresenceDiff(diff) {
     renderRoomUI();
 }
 
-function leaveRoom() {
+let roomReconnectTimer = null;
+let roomReconnectAttempts = 0;
+let roomTargetCode = null;
+let roomManualLeave = false;
+
+function leaveRoom(isManual = true) {
+    if (isManual) {
+        roomManualLeave = true;
+        roomTargetCode = null;
+        roomReconnectAttempts = 0;
+    }
+    if (roomReconnectTimer) {
+        clearTimeout(roomReconnectTimer);
+        roomReconnectTimer = null;
+    }
     if (roomHeartbeatTimer) {
         clearInterval(roomHeartbeatTimer);
         roomHeartbeatTimer = null;
@@ -5074,25 +5088,35 @@ function leaveRoom() {
     }
     roomPendingReplies.clear();
     if (roomWs) {
-        try { roomWs.close(1000, 'leave'); } catch (e) {}
+        const oldWs = roomWs;
         roomWs = null;
+        try { oldWs.close(1000, 'leave'); } catch (e) {}
     }
     roomState.connected = false;
-    roomState.roomId = null;
-    roomState.track = null;
-    roomState.presences = {};
-    roomState.autoplayBlocked = false;
+    if (isManual) {
+        roomState.roomId = null;
+        roomState.track = null;
+        roomState.presences = {};
+        roomState.autoplayBlocked = false;
+    }
     renderRoomUI();
 }
 
-async function joinRoom(rawCode) {
+async function joinRoom(rawCode, isReconnect = false) {
     const code = String(rawCode || '').trim().replace(/^room_/, '');
     if (!/^[a-zA-Z0-9_-]{4,24}$/.test(code)) {
         showRoomError('Код комнаты должен содержать 4–24 латинских символа или цифры.');
         return;
     }
     showRoomError('');
-    leaveRoom();
+    if (!isReconnect) {
+        leaveRoom(true);
+        roomManualLeave = false;
+        roomTargetCode = code;
+        roomReconnectAttempts = 0;
+    } else {
+        leaveRoom(false);
+    }
 
     const cfg = await fetchRoomConfig();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -5114,6 +5138,7 @@ async function joinRoom(rawCode) {
 
         try {
             const res = await sendPhoenixPush(topic, 'phx_join', {}, roomJoinRef);
+            roomReconnectAttempts = 0;
             roomState.connected = true;
             roomState.roomId = code;
             roomState.myUserId = res?.you?.user_id ?? null;
@@ -5134,7 +5159,7 @@ async function joinRoom(rawCode) {
             renderRoomUI();
         } catch (err) {
             showRoomError('Не удалось войти в комнату.');
-            leaveRoom();
+            leaveRoom(true);
         }
     };
 
@@ -5165,12 +5190,28 @@ async function joinRoom(rawCode) {
 
     ws.onerror = () => {
         if (roomWs !== ws) return;
-        showRoomError('Сервис комнат сейчас недоступен.');
+        if (!roomTargetCode || roomReconnectAttempts === 0) {
+            showRoomError('Сервис комнат сейчас недоступен.');
+        }
     };
 
     ws.onclose = () => {
         if (roomWs !== ws) return;
-        leaveRoom();
+        if (!roomManualLeave && roomTargetCode && roomReconnectAttempts < 5) {
+            const target = roomTargetCode;
+            const delay = Math.min(8000, 1500 * Math.pow(2, roomReconnectAttempts));
+            roomReconnectAttempts++;
+            leaveRoom(false);
+            if (roomBannerMeta) roomBannerMeta.textContent = 'Переподключение к комнате...';
+            roomReconnectTimer = setTimeout(() => {
+                roomReconnectTimer = null;
+                if (!roomManualLeave && roomTargetCode === target && navigator.onLine) {
+                    joinRoom(target, true);
+                }
+            }, delay);
+            return;
+        }
+        leaveRoom(true);
     };
 }
 
