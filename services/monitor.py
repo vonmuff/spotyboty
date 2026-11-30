@@ -1,8 +1,10 @@
+import asyncio
 import os
 import shutil
 import time
 from datetime import datetime, timedelta
 
+import aiohttp
 import aiosqlite
 
 from bot.config import COVERS_DIR, DATA_DIR, DB_PATH
@@ -167,6 +169,43 @@ async def build_server_report() -> str:
     except Exception:
         pass
 
+    # Live Go / Elixir microservices health
+    async def _probe_json(url: str):
+        try:
+            timeout = aiohttp.ClientTimeout(total=1.5)
+            async with aiohttp.ClientSession(timeout=timeout) as sess:
+                async with sess.get(url) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+        except Exception:
+            pass
+        return None
+
+    media_health, rooms_health = await asyncio.gather(
+        _probe_json("http://127.0.0.1:4100/health"),
+        _probe_json("http://127.0.0.1:4000/health"),
+    )
+
+    if media_health:
+        hits = int(media_health.get("cache_hits", 0))
+        misses = int(media_health.get("cache_misses", 0))
+        hit_pct = int(round((hits / (hits + misses)) * 100)) if (hits + misses) > 0 else 0
+        c_mb = float(media_health.get("cache_mb", 0.0))
+        c_files = int(media_health.get("cache_files", 0))
+        streams = int(media_health.get("active_streams", 0))
+        media_line = (
+            f"• Media (Go): <code>🟢 OK</code> · кэш <code>{c_mb:.1f} МБ</code> "
+            f"(<code>{c_files}</code> тр., hit <code>{hit_pct}%</code>, стримов <code>{streams}</code>)"
+        )
+    else:
+        media_line = "• Media (Go): <code>🔴 недоступен</code>"
+
+    if rooms_health:
+        active_rooms = int(rooms_health.get("active_rooms", 0))
+        rooms_line = f"• Rooms (Elixir): <code>🟢 OK</code> · комнат <code>{active_rooms}</code>"
+    else:
+        rooms_line = "• Rooms (Elixir): <code>🔴 недоступен</code>"
+
     swap_line = (
         f"• Swap: <code>{_fmt_bytes(swap_used)} / {_fmt_bytes(swap_total)}</code> ({swap_pct:.0f}%)"
         if swap_total > 0
@@ -187,6 +226,9 @@ async def build_server_report() -> str:
         f"  <code>{_bar(disk_pct)}</code>\n"
         f"• БД SQLite: <code>{_fmt_bytes(db_size)}</code>\n"
         f"• Обложки: <code>{_fmt_bytes(covers_size)}</code> (<code>{covers_count}</code> шт.)\n\n"
+        f"🧩 <b>Сервисы</b>\n"
+        f"{media_line}\n"
+        f"{rooms_line}\n\n"
         f"🤖 <b>Состояние бота</b>\n"
         f"• Загрузки сейчас: <code>{active_downloads}/2</code>\n"
         f"• Запросов (час / сегодня): <code>{req_hour}</code> / <code>{req_today}</code>\n"
