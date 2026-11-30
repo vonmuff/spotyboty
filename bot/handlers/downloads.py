@@ -36,6 +36,7 @@ from services.downloader import (
     download_direct_url_sync,
     download_track_fast_sync,
     inspect_direct_url_sync,
+    measure_loudness_lufs_sync,
     save_cover_to_cache,
 )
 from services.spotify import inspect_spotify_metadata_sync, parse_spotify_url
@@ -241,20 +242,24 @@ async def process_and_send_download(
                             if thumb_data else None
                         )
                         t_upload_start = time.time()
-                        sent_msg = await target_message.answer_audio(
-                            audio=FSInputFile(fast_file),
-                            title=meta["title"],
-                            performer=meta["performer"],
-                            duration=meta.get("duration_sec") or None,
-                            thumbnail=thumbnail,
-                            caption=f"⏱ Загружено за {download_time} сек.",
+                        sent_msg, lufs = await asyncio.gather(
+                            target_message.answer_audio(
+                                audio=FSInputFile(fast_file),
+                                title=meta["title"],
+                                performer=meta["performer"],
+                                duration=meta.get("duration_sec") or None,
+                                thumbnail=thumbnail,
+                                caption=f"⏱ Загружено за {download_time} сек.",
+                            ),
+                            asyncio.to_thread(measure_loudness_lufs_sync, fast_file),
                         )
                         logger.info(
-                            "Fast upload timing [%s - %s]: upload=%.2fs total=%.2fs",
+                            "Fast upload timing [%s - %s]: upload=%.2fs total=%.2fs lufs=%s",
                             meta["performer"],
                             meta["title"],
                             time.time() - t_upload_start,
                             time.time() - start_time,
+                            lufs,
                         )
                         file_id = sent_msg.audio.file_id
                         title = sent_msg.audio.title or meta["title"]
@@ -268,6 +273,11 @@ async def process_and_send_download(
                                 "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
                                 (cache_key, file_id, title, performer),
                             )
+                            if lufs is not None:
+                                await conn.execute(
+                                    "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                                    (file_id, lufs),
+                                )
                             await conn.commit()
 
                         markup = await get_playlist_keyboard(user_id, file_id)
@@ -362,9 +372,12 @@ async def process_and_send_download(
                         file_path = safe_files[0]
                         f_title, f_perf = parse_filename_meta(file_path)
 
-                        sent_msg = await target_message.answer_audio(
-                            audio=FSInputFile(file_path),
-                            caption=f"⏱ Загружено с нуля за {download_time} сек.",
+                        sent_msg, lufs = await asyncio.gather(
+                            target_message.answer_audio(
+                                audio=FSInputFile(file_path),
+                                caption=f"⏱ Загружено с нуля за {download_time} сек.",
+                            ),
+                            asyncio.to_thread(measure_loudness_lufs_sync, file_path),
                         )
                         file_id = sent_msg.audio.file_id
                         title = sent_msg.audio.title or (meta["title"] if meta else None) or f_title
@@ -375,6 +388,11 @@ async def process_and_send_download(
                                 "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
                                 (cache_key, file_id, title, performer),
                             )
+                            if lufs is not None:
+                                await conn.execute(
+                                    "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                                    (file_id, lufs),
+                                )
                             await conn.commit()
 
                         markup = await get_playlist_keyboard(user_id, file_id)
@@ -560,13 +578,16 @@ async def process_direct_url_download(
                 else None
             )
 
-            sent_msg = await target_message.answer_audio(
-                audio=FSInputFile(file_path),
-                title=title,
-                performer=performer,
-                duration=duration_sec or None,
-                thumbnail=thumbnail,
-                caption=f"⏱ Загружено с {label} за {download_time} сек.",
+            sent_msg, lufs = await asyncio.gather(
+                target_message.answer_audio(
+                    audio=FSInputFile(file_path),
+                    title=title,
+                    performer=performer,
+                    duration=duration_sec or None,
+                    thumbnail=thumbnail,
+                    caption=f"⏱ Загружено с {label} за {download_time} сек.",
+                ),
+                asyncio.to_thread(measure_loudness_lufs_sync, file_path),
             )
             file_id = sent_msg.audio.file_id
             saved_title = sent_msg.audio.title or title
@@ -580,6 +601,11 @@ async def process_direct_url_download(
                     "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
                     (clean_url, file_id, saved_title, saved_perf),
                 )
+                if lufs is not None:
+                    await conn.execute(
+                        "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                        (file_id, lufs),
+                    )
                 await conn.commit()
 
             markup = await get_playlist_keyboard(user_id, file_id)

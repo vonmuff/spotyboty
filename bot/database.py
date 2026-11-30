@@ -88,6 +88,13 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_play_history_user_id ON play_history(user_id)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_play_history_user_played_at ON play_history(user_id, played_at)")
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS track_audio_meta (
+                file_id TEXT PRIMARY KEY,
+                loudness_lufs REAL
+            )
+        """)
+
         for table in ("tracks", "playlist"):
             for col in ("title", "performer"):
                 try:

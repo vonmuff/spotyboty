@@ -256,6 +256,45 @@ def find_ytmusic_video_id(
     return None
 
 
+def measure_loudness_lufs_sync(file_path: str) -> Optional[float]:
+    """
+    Быстро измеряет интегральную громкость трека (EBU R128, Integrated LUFS) через ffmpeg.
+    Занимает ~0.15-0.3 сек и не перекодирует файл. Возвращает float (например -8.4) или None.
+    """
+    if not file_path or not os.path.isfile(file_path):
+        return None
+    cmd = [
+        "ffmpeg", "-hide_banner", "-nostats",
+        "-i", file_path,
+        "-vn", "-filter_complex", "ebur128",
+        "-f", "null", "-",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15,
+        )
+    except Exception:
+        return None
+    stderr = proc.stderr or ""
+    # Берём итоговый Integrated loudness из блока Summary в конце вывода ffmpeg
+    matches = re.findall(r"Integrated loudness:\s*[\r\n]+\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", stderr)
+    if not matches:
+        matches = re.findall(r"\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS", stderr)
+    if not matches:
+        return None
+    try:
+        val = float(matches[-1])
+        if -50.0 <= val <= 0.0:
+            return round(val, 2)
+    except ValueError:
+        pass
+    return None
+
+
 def _ensure_telegram_compatible_audio(file_path: str, temp_dir: str) -> str:
     """
     Если yt-dlp скачал m4a или mp3 — отдаём как есть БЕЗ перекодировки ffmpeg (0 сек CPU).

@@ -17,8 +17,9 @@ from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
 from mutagen.mp4 import MP4
-from bot.config import DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
+from bot.config import DATA_DIR, DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
 from services.cache import alias_cached_cover, write_optimized_cover, optimize_existing_cover_file
+from services.downloader import measure_loudness_lufs_sync
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ http_session: ClientSession = None
 os.makedirs(COVERS_DIR, exist_ok=True)
 
 METADATA_SEMAPHORE = asyncio.Semaphore(2)
+LOUDNESS_SEMAPHORE = asyncio.Semaphore(1)
+AUDIO_CACHE_DIR = os.path.join(DATA_DIR, "audio_cache")
 _resolving_tasks: set[str] = set()
 MEDIA_TOKEN_BUCKET = 6 * 3600  # Квантование exp по 6-часовым окнам для попадания в кэш браузера
 
@@ -402,16 +405,18 @@ async def get_playlist(request):
                    p.file_id,
                    COALESCE(p.title, t.title),
                    COALESCE(p.performer, t.performer),
-                   t.url
+                   t.url,
+                   m.loudness_lufs
             FROM playlist p
             LEFT JOIN tracks t ON p.file_id = t.file_id
+            LEFT JOIN track_audio_meta m ON p.file_id = m.file_id
             WHERE p.user_id = ?
             ORDER BY p.rowid DESC
         """, (user_id,)) as cursor:
             rows = await cursor.fetchall()
 
     tracks = []
-    for row_id, file_id, title, performer, raw_url in rows:
+    for row_id, file_id, title, performer, raw_url, loudness_lufs in rows:
         # Если у трека еще нет нормального названия, запускаем фоновую задачу, не задерживая ответ
         if not title or "spotify.com" in title.lower() or title == "Трек из Spotify":
             schedule_metadata_resolution(file_id)
@@ -444,9 +449,49 @@ async def get_playlist(request):
             "name": f"{performer} — {title}",
             "stream_url": f"/api/stream?{signed_query}",
             "cover_url": f"/api/cover?{signed_query}",
+            "loudness_lufs": loudness_lufs,
         })
         
     return web.json_response({'tracks': tracks})
+
+
+@routes.get('/api/track/loudness')
+async def get_track_loudness(request):
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+
+    file_id = (request.query.get('file_id') or '').strip()
+    if not file_id:
+        return web.json_response({'error': 'Missing file_id'}, status=400)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        async with conn.execute(
+            "SELECT loudness_lufs FROM track_audio_meta WHERE file_id = ?",
+            (file_id,),
+        ) as cur:
+            row = await cur.fetchone()
+            if row and row[0] is not None:
+                return web.json_response({'file_id': file_id, 'loudness_lufs': row[0]})
+
+    # Если трек уже лежит в локальном дисковом кэше media_go — замеряем LUFS за ~0.2 сек без запросов к Telegram
+    safe_hash = hashlib.md5(file_id.encode("utf-8")).hexdigest()
+    cached_audio = os.path.join(AUDIO_CACHE_DIR, f"{safe_hash}.mp3")
+    if not os.path.isfile(cached_audio):
+        return web.json_response({'file_id': file_id, 'loudness_lufs': None})
+
+    async with LOUDNESS_SEMAPHORE:
+        lufs = await asyncio.to_thread(measure_loudness_lufs_sync, cached_audio)
+
+    if lufs is not None:
+        async with aiosqlite.connect(DB_PATH) as conn:
+            await conn.execute(
+                "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                (file_id, lufs),
+            )
+            await conn.commit()
+
+    return web.json_response({'file_id': file_id, 'loudness_lufs': lufs})
 
 
 @routes.delete('/api/playlist')
