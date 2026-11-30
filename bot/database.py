@@ -14,6 +14,7 @@ async def init_db():
     async with aiosqlite.connect(DB_PATH) as conn:
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA synchronous=NORMAL")
+        await conn.execute("PRAGMA busy_timeout=5000")
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS tracks (
@@ -23,6 +24,7 @@ async def init_db():
                 performer TEXT
             )
         """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_tracks_file_id ON tracks(file_id)")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS playlist (
                 user_id INTEGER,
@@ -168,6 +170,7 @@ async def log_request(
 ):
     try:
         async with aiosqlite.connect(DB_PATH) as conn:
+            await conn.execute("PRAGMA busy_timeout=5000")
             await conn.execute(
                 """
                 INSERT INTO request_logs (created_at, user_id, username, full_name, request, cache_key, action, details)
