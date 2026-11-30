@@ -11,7 +11,7 @@ A self-hosted **Telegram Music Bot**, **Telegram Mini App**, and **Offline-capab
 - **Smart matching & speed**: Fast path via `ytmusicapi` + `yt-dlp` (with Node.js 22 V8 JIT & persistent cache) downloads native `.m4a` streams with zero `ffmpeg` transcoding; instant delivery (`⚡`) for cached tracks.
 - **Instant playlist sync**: Adding or removing a track in Telegram chat immediately updates the open Mini App via **Server-Sent Events (SSE)** — no page reload required.
 - **Artist blacklist**: Word-boundary filtering via `lists/blacklist.txt`.
-- **Admin monitoring & alerts**: Built-in `/status` dashboard (CPU, RAM/Swap, Disk, SQLite, Go cache hit-rate, Elixir active rooms) + automatic Telegram alerts for expired YouTube `cookies.txt` or microservice downtime.
+- **Admin monitoring & alerts**: Built-in `/server` dashboard (CPU, RAM/Swap, Disk, SQLite, Go cache hit-rate, Elixir active rooms) + automatic Telegram alerts for expired YouTube `cookies.txt` or microservice downtime.
 
 ### 📱 Telegram Mini App & Offline PWA (`Vanilla JS / 8 Modular Scripts`)
 - **Full-featured audio player**: Mini-player & fullscreen player with smooth seek bars, shuffle, repeat, playback speed, audio fade-in/out, sleep timer, desktop volume slider, and MediaSession lock-screen controls.
@@ -43,19 +43,13 @@ A self-hosted **Telegram Music Bot**, **Telegram Mini App**, and **Offline-capab
 
 ## 📸 Screenshots
 
-> *Add your screenshots to `docs/screenshots/` and update the filenames below.*
+| Playlist & Mini-Player | Fullscreen Ambient Player | Jam Listening Room (Elixir) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/playlist.png" alt="Playlist" width="250"> | <img src="docs/screenshots/fullscreen.png" alt="Fullscreen Player" width="250"> | <img src="docs/screenshots/jam-room.png" alt="Jam Room" width="250"> |
 
-| Playlist & Mini-Player | Fullscreen Ambient Player |
-| :---: | :---: |
-| ![Playlist](docs/screenshots/playlist.png) | ![Fullscreen Player](docs/screenshots/fullscreen.png) |
-
-| Jam Listening Room (Elixir) | Wrapped Listening Stats |
-| :---: | :---: |
-| ![Jam Room](docs/screenshots/jam-room.png) | ![Stats](docs/screenshots/stats.png) |
-
-| Settings & Offline PWA | Admin Server Monitor (`/status`) |
-| :---: | :---: |
-| ![Settings & PWA](docs/screenshots/settings-pwa.png) | ![Admin Monitor](docs/screenshots/monitor.png) |
+| Wrapped Listening Stats | Settings & Offline PWA | Admin Server Monitor (`/server`) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/stats.png" alt="Stats" width="250"> | <img src="docs/screenshots/settings-pwa.png" alt="Settings & PWA" width="250"> | <img src="docs/screenshots/monitor.png" alt="Admin Monitor" width="250"> |
 
 ---
 

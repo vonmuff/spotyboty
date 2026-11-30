@@ -10,3 +10,5 @@ cookies.txt
 data/
 rooms_elixir/
 media_go/
+docs/
+.cache
