@@ -16,6 +16,7 @@ from aiogram import Bot
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
+from mutagen.mp4 import MP4
 from bot.config import DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
 from services.cache import alias_cached_cover, write_optimized_cover, optimize_existing_cover_file
 
@@ -193,26 +194,53 @@ def get_cover_cache_path(file_id: str) -> str:
 
 
 def _extract_id3_sync(temp_name: str, cover_path: str):
-    """Синхронное извлечение ID3-тегов (выполняется в отдельном потоке, не блокируя Event Loop)"""
+    """Синхронное извлечение метаданных и обложки из MP3 (ID3) и M4A/MP4 (выполняется в отдельном потоке)."""
     title, performer = None, None
-    audio = MP3(temp_name, ID3=ID3)
-    if audio.tags:
-        if 'TIT2' in audio.tags and audio.tags['TIT2'].text:
-            title = str(audio.tags['TIT2'].text[0]).strip()
-        if 'TPE1' in audio.tags and audio.tags['TPE1'].text:
-            performer = str(audio.tags['TPE1'].text[0]).strip()
+    ext = os.path.splitext(temp_name)[1].lower()
 
-        for tag in audio.tags.values():
-            if isinstance(tag, APIC):
-                write_optimized_cover(cover_path, tag.data)
-                break
+    if ext in (".m4a", ".mp4", ".aac"):
+        try:
+            mp4 = MP4(temp_name)
+            if mp4.tags:
+                if "\xa9nam" in mp4.tags and mp4.tags["\xa9nam"]:
+                    title = str(mp4.tags["\xa9nam"][0]).strip()
+                if "\xa9ART" in mp4.tags and mp4.tags["\xa9ART"]:
+                    performer = str(mp4.tags["\xa9ART"][0]).strip()
+                if "covr" in mp4.tags and mp4.tags["covr"]:
+                    write_optimized_cover(cover_path, bytes(mp4.tags["covr"][0]))
+            return title, performer
+        except Exception:
+            return title, performer
+
+    try:
+        audio = MP3(temp_name, ID3=ID3)
+        if audio.tags:
+            if 'TIT2' in audio.tags and audio.tags['TIT2'].text:
+                title = str(audio.tags['TIT2'].text[0]).strip()
+            if 'TPE1' in audio.tags and audio.tags['TPE1'].text:
+                performer = str(audio.tags['TPE1'].text[0]).strip()
+
+            for tag in audio.tags.values():
+                if isinstance(tag, APIC):
+                    write_optimized_cover(cover_path, tag.data)
+                    break
+    except Exception:
+        # Фоллбэк: файл может оказаться M4A без расширения .m4a
+        mp4 = MP4(temp_name)
+        if mp4.tags:
+            if "\xa9nam" in mp4.tags and mp4.tags["\xa9nam"]:
+                title = str(mp4.tags["\xa9nam"][0]).strip()
+            if "\xa9ART" in mp4.tags and mp4.tags["\xa9ART"]:
+                performer = str(mp4.tags["\xa9ART"][0]).strip()
+            if "covr" in mp4.tags and mp4.tags["covr"]:
+                write_optimized_cover(cover_path, bytes(mp4.tags["covr"][0]))
     return title, performer
 
 
 async def resolve_track_metadata(file_id: str):
     """
-    Скачивает MP3 один раз, если у трека нет обложки в кэше или названия в БД.
-    Извлекает ID3-теги (название, автора и картинку APIC) и сохраняет их.
+    Скачивает аудио один раз, если у трека нет обложки в кэше или названия в БД.
+    Извлекает теги (название, автора и обложку) из MP3 или M4A и сохраняет их.
     """
     cover_path = get_cover_cache_path(file_id)
     title, performer = None, None
@@ -220,8 +248,10 @@ async def resolve_track_metadata(file_id: str):
     async with METADATA_SEMAPHORE:
         try:
             file_path = await get_cached_file_path(file_id)
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_mp3:
-                temp_name = temp_mp3.name
+            ext = os.path.splitext(file_path or "")[1].lower()
+            suffix = ext if ext in (".mp3", ".m4a", ".mp4", ".ogg", ".opus") else ".mp3"
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_audio:
+                temp_name = temp_audio.name
 
             await bot_instance.download_file(file_path, temp_name)
 
