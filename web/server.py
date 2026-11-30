@@ -303,10 +303,19 @@ async def healthcheck(request):
 
 def _get_asset_version() -> str:
     mtimes = []
-    for fname in ("playlist.html", "style.css", "app.js"):
+    for fname in ("playlist.html", "style.css", "sw.js"):
         fpath = os.path.join(WEB_STATIC_DIR, fname)
         if os.path.isfile(fpath):
             mtimes.append(str(int(os.path.getmtime(fpath))))
+    js_dir = os.path.join(WEB_STATIC_DIR, "js")
+    if os.path.isdir(js_dir):
+        js_mtimes = [
+            int(os.path.getmtime(os.path.join(js_dir, f)))
+            for f in sorted(os.listdir(js_dir))
+            if f.endswith(".js")
+        ]
+        if js_mtimes:
+            mtimes.append(str(max(js_mtimes)))
     return "-".join(mtimes) or "1"
 
 
