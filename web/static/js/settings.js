@@ -1,0 +1,767 @@
+// ===== Audio Fade & Sleep Timer =====
+let audioFadeRafId = null;
+let sleepMode = 'off'; // 'off' | '15' | '30' | '60' | 'track'
+let sleepEndAt = 0;
+let sleepIntervalId = null;
+let sleepFadeStarted = false;
+
+function cancelAudioFade() {
+    if (audioFadeRafId !== null) {
+        cancelAnimationFrame(audioFadeRafId);
+        audioFadeRafId = null;
+    }
+}
+
+function fadeAudioVolume(fromVol, toVol, durationMs, onDone) {
+    cancelAudioFade();
+    const start = performance.now();
+    try {
+        audio.volume = fromVol;
+    } catch (e) {
+        if (onDone) onDone();
+        return;
+    }
+    function step(now) {
+        const p = Math.min(1, (now - start) / durationMs);
+        try {
+            audio.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * p));
+        } catch (e) {}
+        if (p < 1) {
+            audioFadeRafId = requestAnimationFrame(step);
+        } else {
+            audioFadeRafId = null;
+            if (onDone) onDone();
+        }
+    }
+    audioFadeRafId = requestAnimationFrame(step);
+}
+
+let isMuted = false;
+let preMuteVolume = 1;
+
+function getTargetVolume() {
+    if (isMuted) return 0;
+    const v = Number(userSettings.volume);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+}
+
+function applyVolumeUI(vol) {
+    const clamped = Math.max(0, Math.min(1, vol));
+    if (volumeSlider) {
+        volumeSlider.value = String(clamped);
+        volumeSlider.style.setProperty('--vol-pct', `${Math.round(clamped * 100)}%`);
+    }
+    const muted = clamped <= 0.001;
+    if (volHighIcon) volHighIcon.style.display = muted ? 'none' : 'block';
+    if (volMuteIcon) volMuteIcon.style.display = muted ? 'block' : 'none';
+}
+
+function setUserVolume(vol, save = true) {
+    const clamped = Math.max(0, Math.min(1, Number(vol) || 0));
+    isMuted = clamped <= 0.001;
+    if (!isMuted) {
+        userSettings.volume = clamped;
+        preMuteVolume = clamped;
+    } else {
+        userSettings.volume = 0;
+    }
+    cancelAudioFade();
+    try { audio.volume = clamped; } catch (e) {}
+    applyVolumeUI(clamped);
+    if (save) saveUserSettings();
+}
+
+if (volumeSlider) {
+    volumeSlider.addEventListener('input', () => {
+        setUserVolume(parseFloat(volumeSlider.value), false);
+    });
+    volumeSlider.addEventListener('change', () => {
+        setUserVolume(parseFloat(volumeSlider.value), true);
+    });
+}
+
+if (volumeMuteBtn) {
+    volumeMuteBtn.addEventListener('click', () => {
+        haptic('light');
+        if (isMuted || getTargetVolume() <= 0.001) {
+            const restore = preMuteVolume > 0.05 ? preMuteVolume : 0.8;
+            setUserVolume(restore, true);
+        } else {
+            preMuteVolume = getTargetVolume();
+            setUserVolume(0, true);
+        }
+    });
+}
+
+function playWithFade() {
+    cancelAudioFade();
+    audio.playbackRate = Number(userSettings.playbackRate) || 1;
+    const targetVol = getTargetVolume();
+    if (!userSettings.audioFade || targetVol <= 0.05) {
+        try { audio.volume = targetVol; } catch (e) {}
+        audio.play().catch(() => {});
+        return;
+    }
+    const startVol = Math.min(0.05, targetVol);
+    try { audio.volume = startVol; } catch (e) {}
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+        p.then(() => fadeAudioVolume(startVol, targetVol, 240)).catch(() => {
+            try { audio.volume = targetVol; } catch (e) {}
+        });
+    } else {
+        fadeAudioVolume(startVol, targetVol, 240);
+    }
+}
+
+function pauseWithFade() {
+    cancelAudioFade();
+    const targetVol = getTargetVolume();
+    if (!userSettings.audioFade || audio.paused) {
+        audio.pause();
+        try { audio.volume = targetVol; } catch (e) {}
+        return;
+    }
+    const startVol = typeof audio.volume === 'number' ? audio.volume : targetVol;
+    fadeAudioVolume(startVol, 0, 220, () => {
+        audio.pause();
+        try { audio.volume = targetVol; } catch (e) {}
+    });
+}
+
+function updateSleepBadge() {
+    if (sleepMode === 'off') {
+        sleepTimerBadge.textContent = '';
+    } else if (sleepMode === 'track') {
+        sleepTimerBadge.textContent = 'После трека';
+    } else {
+        const remSec = Math.max(0, Math.ceil((sleepEndAt - Date.now()) / 1000));
+        sleepTimerBadge.textContent = `Осталось ${formatTime(remSec)}`;
+    }
+}
+
+function clearSleepTimer() {
+    sleepMode = 'off';
+    sleepEndAt = 0;
+    sleepFadeStarted = false;
+    if (sleepIntervalId !== null) {
+        clearInterval(sleepIntervalId);
+        sleepIntervalId = null;
+    }
+    updateSleepBadge();
+    syncSettingsUI();
+}
+
+function setSleepTimer(mode) {
+    if (sleepIntervalId !== null) {
+        clearInterval(sleepIntervalId);
+        sleepIntervalId = null;
+    }
+    sleepMode = mode;
+    sleepFadeStarted = false;
+
+    if (mode === 'off' || mode === 'track') {
+        sleepEndAt = 0;
+        updateSleepBadge();
+        syncSettingsUI();
+        return;
+    }
+
+    const minutes = parseInt(mode, 10);
+    if (!minutes || isNaN(minutes)) {
+        clearSleepTimer();
+        return;
+    }
+
+    sleepEndAt = Date.now() + minutes * 60 * 1000;
+    updateSleepBadge();
+    syncSettingsUI();
+
+    sleepIntervalId = setInterval(() => {
+        const remMs = sleepEndAt - Date.now();
+        updateSleepBadge();
+        if (remMs <= 5000 && !sleepFadeStarted && !audio.paused) {
+            sleepFadeStarted = true;
+            const curVol = typeof audio.volume === 'number' ? audio.volume : 1;
+            fadeAudioVolume(curVol, 0, Math.max(400, remMs), () => {
+                audio.pause();
+                try { audio.volume = 1; } catch (e) {}
+                clearSleepTimer();
+            });
+        } else if (remMs <= 0) {
+            audio.pause();
+            try { audio.volume = 1; } catch (e) {}
+            clearSleepTimer();
+        }
+    }, 500);
+}
+
+function applyPlaybackRate() {
+    try {
+        audio.playbackRate = Number(userSettings.playbackRate) || 1;
+    } catch (e) {}
+}
+
+function syncSettingsUI() {
+    accentPalette.querySelectorAll('.accent-swatch').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.accent === userSettings.accent);
+    });
+    fpThemeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.fpTheme === userSettings.fpTheme);
+    });
+    sortSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.sort === userSettings.sortOrder);
+    });
+    densitySegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.density === userSettings.density);
+    });
+    swipeModeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.swipeMode === (userSettings.swipeMode || 'playlists'));
+    });
+    coverStyleSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.coverStyle === userSettings.coverStyle);
+    });
+    ambientStyleSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.ambientStyle === (userSettings.ambientStyle || 'mesh'));
+    });
+    ambientMotionSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.ambientMotion === (userSettings.ambientMotion || 'medium'));
+    });
+    sleepSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.sleep === sleepMode);
+    });
+    speedSegment.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.speed) === Number(userSettings.playbackRate));
+    });
+    optAudioFade.checked = Boolean(userSettings.audioFade);
+    optAutoNext.checked = Boolean(userSettings.autoNext);
+    optEqualizer.checked = Boolean(userSettings.equalizer);
+    optAmbientBg.checked = Boolean(userSettings.ambientBg);
+    optCoverHalo.checked = Boolean(userSettings.coverHalo);
+    optHideSendBtn.checked = Boolean(userSettings.hideSendBtn);
+    optHideDeleteBtn.checked = Boolean(userSettings.hideDeleteBtn);
+    optDragReorder.checked = Boolean(userSettings.dragReorder);
+    optAutoOpenPlayer.checked = Boolean(userSettings.autoOpenPlayer);
+    optRememberLast.checked = Boolean(userSettings.rememberLastTrack);
+    optAutoScroll.checked = Boolean(userSettings.autoScroll);
+    optMarquee.checked = Boolean(userSettings.marquee);
+    optReducedMotion.checked = Boolean(userSettings.reducedMotion);
+    optHaptic.checked = Boolean(userSettings.haptic);
+    if (optMobileFullscreen) optMobileFullscreen.checked = Boolean(userSettings.mobileFullscreen);
+}
+
+function openSettings() {
+    if (isSettingsOpen) return;
+    isSettingsOpen = true;
+    syncSettingsUI();
+    settingsSheet.style.transform = '';
+    settingsSheet.classList.remove('dragging');
+    document.body.classList.add('settings-open');
+    settingsBackdrop.classList.add('open');
+    settingsBackdrop.setAttribute('aria-hidden', 'false');
+    haptic('light');
+    syncTelegramBackButton();
+}
+
+function closeSettings() {
+    if (!isSettingsOpen) return;
+    isSettingsOpen = false;
+    settingsSheet.style.transform = '';
+    settingsSheet.classList.remove('dragging');
+    document.body.classList.remove('settings-open');
+    settingsBackdrop.classList.remove('open');
+    settingsBackdrop.setAttribute('aria-hidden', 'true');
+    syncTelegramBackButton();
+}
+
+settingsBtn.addEventListener('click', openSettings);
+settingsCloseBtn.addEventListener('click', closeSettings);
+settingsBackdrop.addEventListener('click', (e) => {
+    if (e.target === settingsBackdrop) closeSettings();
+});
+
+// 60fps swipe-down gesture to close settings sheet
+let stSwipeStartY = 0;
+let stSwipeStartTime = 0;
+let stSwipeDeltaY = 0;
+let stSwipeActive = false;
+let stSwipeDragging = false;
+let stSwipeRafId = null;
+
+function renderSettingsSwipeFrame() {
+    stSwipeRafId = null;
+    if (!stSwipeDragging) return;
+    const dy = Math.max(0, stSwipeDeltaY);
+    settingsSheet.style.transform = `translate3d(0, ${dy}px, 0)`;
+}
+
+settingsSheet.addEventListener('touchstart', (e) => {
+    if (!isSettingsOpen || e.touches.length !== 1) return;
+    if (settingsSheet.scrollTop > 0) return;
+    stSwipeStartY = e.touches[0].clientY;
+    stSwipeStartTime = Date.now();
+    stSwipeDeltaY = 0;
+    stSwipeActive = true;
+    stSwipeDragging = false;
+}, { passive: true });
+
+settingsSheet.addEventListener('touchmove', (e) => {
+    if (!stSwipeActive) return;
+    const dy = e.touches[0].clientY - stSwipeStartY;
+    if (!stSwipeDragging) {
+        if (dy < 8) {
+            if (dy < -8) stSwipeActive = false;
+            return;
+        }
+        if (settingsSheet.scrollTop > 0) {
+            stSwipeActive = false;
+            return;
+        }
+        stSwipeDragging = true;
+        settingsSheet.classList.add('dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    stSwipeDeltaY = Math.max(0, dy);
+    if (stSwipeRafId === null) {
+        stSwipeRafId = requestAnimationFrame(renderSettingsSwipeFrame);
+    }
+}, { passive: false });
+
+function endSettingsSwipe() {
+    if (!stSwipeActive) return;
+    stSwipeActive = false;
+    if (stSwipeRafId !== null) {
+        cancelAnimationFrame(stSwipeRafId);
+        stSwipeRafId = null;
+    }
+    if (!stSwipeDragging) return;
+    stSwipeDragging = false;
+    settingsSheet.classList.remove('dragging');
+
+    const elapsed = Math.max(1, Date.now() - stSwipeStartTime);
+    const vy = stSwipeDeltaY / elapsed;
+    if (stSwipeDeltaY > 80 || vy > 0.5) {
+        haptic('light');
+        closeSettings();
+    } else {
+        settingsSheet.style.transform = '';
+    }
+}
+
+settingsSheet.addEventListener('touchend', endSettingsSwipe);
+settingsSheet.addEventListener('touchcancel', endSettingsSwipe);
+
+// Автоопределение тачпада (natural scrolling) vs колёсика мыши (классический скролл)
+let _wheelGestureDevice = null;
+let _wheelGestureDeviceAt = 0;
+
+function getWheelGesture(e) {
+    const now = Date.now();
+    if (now - _wheelGestureDeviceAt > 260) {
+        _wheelGestureDevice = null;
+    }
+    _wheelGestureDeviceAt = now;
+
+    const absY = Math.abs(e.deltaY);
+    const looksTouchpad = e.deltaMode === 0 && (absY < 40 || !Number.isInteger(e.deltaY) || e.deltaX !== 0);
+    if (looksTouchpad) {
+        _wheelGestureDevice = 'touchpad';
+    } else if (!_wheelGestureDevice) {
+        _wheelGestureDevice = 'mouse';
+    }
+
+    const isTouchpad = _wheelGestureDevice === 'touchpad';
+    const isDown = isTouchpad ? (e.deltaY < 0) : (e.deltaY > 0);
+    const isUp = isTouchpad ? (e.deltaY > 0) : (e.deltaY < 0);
+    return { isTouchpad, isDown, isUp };
+}
+
+// Two-finger touchpad / mouse wheel vertical gesture on PC to close settings sheet
+let settingsWheelAccumY = 0;
+let settingsWheelResetTimer = null;
+let settingsLastScrollAt = 0;
+
+settingsSheet.addEventListener('scroll', () => {
+    settingsLastScrollAt = Date.now();
+    settingsWheelAccumY = 0;
+}, { passive: true });
+
+settingsBackdrop.addEventListener('wheel', (e) => {
+    if (!isSettingsOpen || e.ctrlKey) return;
+    const insideSheet = Boolean(e.target.closest('#settingsSheet'));
+    if (!insideSheet && e.cancelable) e.preventDefault();
+
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    if (absY < 4 || absY <= absX * 1.35) return;
+
+    const { isTouchpad, isDown } = getWheelGesture(e);
+    const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
+    const canScroll = settingsSheet.scrollHeight > settingsSheet.clientHeight + 2;
+    const atEdge = isTouchpad
+        ? (settingsSheet.scrollTop <= 1)
+        : (settingsSheet.scrollTop + settingsSheet.clientHeight >= settingsSheet.scrollHeight - 2);
+
+    // Закрываем свайпом ВНИЗ на тачпаде или колёсиком ВНИЗ на мышке
+    if (!isDown) {
+        settingsWheelAccumY = 0;
+        return;
+    }
+    if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - settingsLastScrollAt) < 380)) {
+        settingsWheelAccumY = 0;
+        return;
+    }
+
+    if (e.cancelable) e.preventDefault();
+
+    if (settingsWheelResetTimer) clearTimeout(settingsWheelResetTimer);
+    settingsWheelResetTimer = setTimeout(() => {
+        settingsWheelAccumY = 0;
+        wheelLocked = false;
+        settingsWheelResetTimer = null;
+    }, 200);
+
+    if (wheelLocked) {
+        if (Date.now() - wheelLockedAt < 560) return;
+        wheelLocked = false;
+        settingsWheelAccumY = 0;
+    }
+
+    settingsWheelAccumY += e.deltaY;
+    if (Math.abs(settingsWheelAccumY) < 130) return;
+
+    settingsWheelAccumY = 0;
+    wheelLocked = true;
+    wheelLockedAt = Date.now();
+    suppressTouchpadMomentum(550);
+    haptic('light');
+    closeSettings();
+}, { passive: false });
+
+// Перетаскивание мышкой за верхнюю ручку/шапку на ПК для закрытия шторок (Настройки, Статистика)
+function bindMouseSheetDrag(sheetEl, isOpenFn, closeFn) {
+    let dragging = false;
+    let startY = 0;
+    let startTime = 0;
+    let deltaY = 0;
+
+    sheetEl.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !isOpenFn()) return;
+        if (!e.target.closest('.settings-handle, .settings-header') || e.target.closest('button')) return;
+        dragging = true;
+        startY = e.clientY;
+        startTime = Date.now();
+        deltaY = 0;
+        sheetEl.classList.add('dragging');
+        e.preventDefault();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        deltaY = Math.max(0, e.clientY - startY);
+        sheetEl.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+    });
+
+    window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        sheetEl.classList.remove('dragging');
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const vy = deltaY / elapsed;
+        if (deltaY > 80 || vy > 0.5) {
+            closeFn();
+        } else {
+            sheetEl.style.transform = '';
+        }
+    });
+}
+
+bindMouseSheetDrag(settingsSheet, () => isSettingsOpen, closeSettings);
+bindMouseSheetDrag(statsSheet, () => isStatsOpen, closeStats);
+
+accentPalette.addEventListener('click', (e) => {
+    const btn = e.target.closest('.accent-swatch');
+    if (!btn) return;
+    userSettings.accent = btn.dataset.accent;
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+fpThemeSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.fpTheme = btn.dataset.fpTheme;
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+sortSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.sortOrder = btn.dataset.sort;
+    saveUserSettings();
+    syncSettingsUI();
+    applySearchFilter();
+    haptic('light');
+});
+
+densitySegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.density = btn.dataset.density;
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+swipeModeSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.swipeMode = btn.dataset.swipeMode === 'tracks' ? 'tracks' : 'playlists';
+    saveUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+coverStyleSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.coverStyle = btn.dataset.coverStyle;
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+ambientStyleSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.ambientStyle = btn.dataset.ambientStyle || 'mesh';
+    if (!userSettings.ambientBg) {
+        userSettings.ambientBg = true;
+    }
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+ambientMotionSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    const mode = btn.dataset.ambientMotion;
+    userSettings.ambientMotion = mode;
+    if (mode !== 'off' && !userSettings.ambientBg) {
+        userSettings.ambientBg = true;
+    }
+    saveUserSettings();
+    applyUserSettings();
+    syncSettingsUI();
+    haptic('light');
+});
+
+sleepSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    setSleepTimer(btn.dataset.sleep);
+    haptic('light');
+});
+
+speedSegment.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    userSettings.playbackRate = Number(btn.dataset.speed) || 1;
+    saveUserSettings();
+    applyPlaybackRate();
+    syncSettingsUI();
+    haptic('light');
+});
+
+optAudioFade.addEventListener('change', () => {
+    userSettings.audioFade = optAudioFade.checked;
+    saveUserSettings();
+    haptic('light');
+});
+
+optAutoNext.addEventListener('change', () => {
+    userSettings.autoNext = optAutoNext.checked;
+    saveUserSettings();
+    haptic('light');
+});
+
+optEqualizer.addEventListener('change', () => {
+    userSettings.equalizer = optEqualizer.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optAmbientBg.addEventListener('change', () => {
+    userSettings.ambientBg = optAmbientBg.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optCoverHalo.addEventListener('change', () => {
+    userSettings.coverHalo = optCoverHalo.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optHideSendBtn.addEventListener('change', () => {
+    userSettings.hideSendBtn = optHideSendBtn.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optHideDeleteBtn.addEventListener('change', () => {
+    userSettings.hideDeleteBtn = optHideDeleteBtn.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optDragReorder.addEventListener('change', () => {
+    userSettings.dragReorder = optDragReorder.checked;
+    saveUserSettings();
+    renderTracks();
+    haptic('light');
+});
+
+optAutoOpenPlayer.addEventListener('change', () => {
+    userSettings.autoOpenPlayer = optAutoOpenPlayer.checked;
+    saveUserSettings();
+    haptic('light');
+});
+
+optRememberLast.addEventListener('change', () => {
+    userSettings.rememberLastTrack = optRememberLast.checked;
+    saveUserSettings();
+    if (!userSettings.rememberLastTrack) {
+        try { localStorage.removeItem(LAST_TRACK_STORAGE_KEY); } catch (e) {}
+    } else if (currentFileId) {
+        saveLastTrackState(true);
+    }
+    haptic('light');
+});
+
+optAutoScroll.addEventListener('change', () => {
+    userSettings.autoScroll = optAutoScroll.checked;
+    saveUserSettings();
+    haptic('light');
+});
+
+optMarquee.addEventListener('change', () => {
+    userSettings.marquee = optMarquee.checked;
+    saveUserSettings();
+    applyUserSettings();
+    if (userSettings.marquee) refreshAllMarquees();
+    haptic('light');
+});
+
+optReducedMotion.addEventListener('change', () => {
+    userSettings.reducedMotion = optReducedMotion.checked;
+    saveUserSettings();
+    applyUserSettings();
+    haptic('light');
+});
+
+optHaptic.addEventListener('change', () => {
+    userSettings.haptic = optHaptic.checked;
+    saveUserSettings();
+    if (userSettings.haptic) haptic('light');
+});
+
+if (optMobileFullscreen) {
+    optMobileFullscreen.addEventListener('change', () => {
+        userSettings.mobileFullscreen = optMobileFullscreen.checked;
+        saveUserSettings();
+        syncTelegramMobileFullscreen();
+        haptic('light');
+    });
+}
+
+settingsResetBtn.addEventListener('click', () => {
+    userSettings = { ...DEFAULT_SETTINGS };
+    saveUserSettings();
+    clearSleepTimer();
+    applyPlaybackRate();
+    applyUserSettings();
+    syncSettingsUI();
+    if (allTracks.length > 0) applySearchFilter();
+    haptic('medium');
+});
+
+applyUserSettings();
+applyPlaybackRate();
+syncTelegramMobileFullscreen();
+{
+    const initVol = getTargetVolume();
+    isMuted = initVol <= 0.001;
+    if (initVol > 0.05) preMuteVolume = initVol;
+    try { audio.volume = initVol; } catch (e) {}
+    applyVolumeUI(initVol);
+}
+
+let progressRafId = null;
+let progressResetTimer = null;
+let pendingDelete = null;
+
+function clearSmoothProgressReset() {
+    if (progressResetTimer) {
+        clearTimeout(progressResetTimer);
+        progressResetTimer = null;
+    }
+    seekWrapper.classList.remove('seek-resetting');
+    fpSeekWrapper.classList.remove('seek-resetting');
+}
+
+function resetProgressSmoothly() {
+    clearSmoothProgressReset();
+    if (!userSettings.reducedMotion) {
+        seekWrapper.classList.add('seek-resetting');
+        fpSeekWrapper.classList.add('seek-resetting');
+        progressResetTimer = setTimeout(() => {
+            progressResetTimer = null;
+            seekWrapper.classList.remove('seek-resetting');
+            fpSeekWrapper.classList.remove('seek-resetting');
+        }, 300);
+    }
+    seekSlider.value = 0;
+    fpSeekSlider.value = 0;
+    setProgressVisual(0, 0);
+}
+
+function setProgressVisual(current, duration) {
+    const pct = duration > 0 ? Math.max(0, Math.min(100, (current / duration) * 100)) : 0;
+    const formattedCurrent = formatTime(current);
+    const formattedTotal = duration > 0 ? formatTime(duration) : '0:00';
+
+    seekFill.style.width = `${pct}%`;
+    seekThumb.style.left = `${pct}%`;
+    currentTimeEl.textContent = formattedCurrent;
+    totalTimeEl.textContent = formattedTotal;
+
+    fpSeekFill.style.width = `${pct}%`;
+    fpSeekThumb.style.left = `${pct}%`;
+    fpCurrentTime.textContent = formattedCurrent;
+    fpTotalTime.textContent = formattedTotal;
+
+    if (duration > 0) {
+        seekSlider.max = duration;
+        fpSeekSlider.max = duration;
+        if (!isSeeking) {
+            seekSlider.value = current;
+            fpSeekSlider.value = current;
+        }
+    }
+}
+
