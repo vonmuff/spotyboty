@@ -299,7 +299,7 @@ function renderSettingsSwipeFrame() {
 
 settingsSheet.addEventListener('touchstart', (e) => {
     if (!isSettingsOpen || e.touches.length !== 1) return;
-    if (e.target && e.target.closest && e.target.closest('input[type="range"]')) return;
+    if (e.target && e.target.closest && e.target.closest('input[type="range"], .eq-graph-wrap')) return;
     if (settingsSheet.scrollTop > 0) return;
     stSwipeStartY = e.touches[0].clientY;
     stSwipeStartTime = Date.now();

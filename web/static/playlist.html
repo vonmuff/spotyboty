@@ -290,8 +290,8 @@
                     <div class="settings-list">
                         <label class="setting-row">
                             <span class="setting-text">
-                                <span class="setting-title">Эквалайзер (5 полос)</span>
-                                <span class="setting-desc">Настройка частот + мягкий лимитер без хрипов</span>
+                                <span class="setting-title">Эквалайзер</span>
+                                <span class="setting-desc">6 полос как в Spotify + мягкий лимитер без хрипов</span>
                             </span>
                             <input type="checkbox" id="optAudioEq" class="toggle-input">
                             <span class="toggle-switch"></span>
@@ -308,50 +308,57 @@
                 </div>
 
                 <div id="eqPanel" class="eq-panel eq-disabled">
-                    <div id="eqPresetsRow" class="eq-presets-row">
-                        <button class="eq-preset-btn active" data-eq-preset="flat" type="button">Ровный</button>
-                        <button class="eq-preset-btn" data-eq-preset="bass" type="button">Бас</button>
-                        <button class="eq-preset-btn" data-eq-preset="vocal" type="button">Вокал</button>
-                        <button class="eq-preset-btn" data-eq-preset="electronic" type="button">Электро</button>
-                        <button class="eq-preset-btn" data-eq-preset="rock" type="button">Рок</button>
-                        <button class="eq-preset-btn" data-eq-preset="night" type="button">Ночной</button>
+                    <div class="eq-topbar">
+                        <span class="eq-topbar-label">Пресеты</span>
+                        <div class="eq-select-wrap">
+                            <select id="eqPresetSelect" class="eq-preset-select" aria-label="Пресет эквалайзера">
+                                <option value="flat">Ровный</option>
+                                <option value="bass">Усиление баса</option>
+                                <option value="vocal">Вокал</option>
+                                <option value="electronic">Электроника</option>
+                                <option value="rock">Рок</option>
+                                <option value="acoustic">Акустика</option>
+                                <option value="night">Ночной</option>
+                                <option value="custom">Свой</option>
+                            </select>
+                            <svg class="eq-select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
                     </div>
-                    <div class="eq-bands-grid">
-                        <div class="eq-band">
-                            <span id="eqVal0" class="eq-val">0</span>
-                            <div class="eq-slider-box">
-                                <input id="eqBand0" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="60 Гц">
-                            </div>
-                            <span class="eq-freq">60</span>
+
+                    <div class="eq-graph-row">
+                        <div class="eq-yaxis">
+                            <span>+12dB</span>
+                            <span>-12dB</span>
                         </div>
-                        <div class="eq-band">
-                            <span id="eqVal1" class="eq-val">0</span>
-                            <div class="eq-slider-box">
-                                <input id="eqBand1" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="230 Гц">
+                        <div class="eq-graph-col">
+                            <div id="eqGraphWrap" class="eq-graph-wrap">
+                                <div id="eqTooltip" class="eq-tooltip" aria-hidden="true">0 dB</div>
+                                <svg id="eqGraphSvg" class="eq-graph-svg" viewBox="0 0 360 148" preserveAspectRatio="none" role="group" aria-label="График эквалайзера">
+                                    <defs>
+                                        <linearGradient id="eqAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.44"/>
+                                            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <g id="eqGridLines" class="eq-grid-lines"></g>
+                                    <path id="eqAreaPath" class="eq-area-path" d=""></path>
+                                    <path id="eqCurvePath" class="eq-curve-path" d=""></path>
+                                </svg>
+                                <div id="eqDotsLayer" class="eq-dots-layer"></div>
                             </div>
-                            <span class="eq-freq">230</span>
-                        </div>
-                        <div class="eq-band">
-                            <span id="eqVal2" class="eq-val">0</span>
-                            <div class="eq-slider-box">
-                                <input id="eqBand2" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="910 Гц">
+                            <div class="eq-xaxis">
+                                <span>60Hz</span>
+                                <span>150Hz</span>
+                                <span>400Hz</span>
+                                <span>1KHz</span>
+                                <span>2.4KHz</span>
+                                <span>15KHz</span>
                             </div>
-                            <span class="eq-freq">910</span>
                         </div>
-                        <div class="eq-band">
-                            <span id="eqVal3" class="eq-val">0</span>
-                            <div class="eq-slider-box">
-                                <input id="eqBand3" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="3.6 кГц">
-                            </div>
-                            <span class="eq-freq">3.6k</span>
-                        </div>
-                        <div class="eq-band">
-                            <span id="eqVal4" class="eq-val">0</span>
-                            <div class="eq-slider-box">
-                                <input id="eqBand4" class="eq-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="12 кГц">
-                            </div>
-                            <span class="eq-freq">12k</span>
-                        </div>
+                    </div>
+
+                    <div class="eq-footer">
+                        <button id="eqResetBtn" class="eq-reset-btn" type="button">Сброс</button>
                     </div>
                 </div>
             </div>

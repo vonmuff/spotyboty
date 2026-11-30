@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS = {
     autoNext: true,
     eqEnabled: false,
     eqPreset: 'flat',
-    eqBands: [0, 0, 0, 0, 0],
+    eqBands: [0, 0, 0, 0, 0, 0],
     loudnessNorm: false,
     equalizer: true,
     ambientBg: true,
