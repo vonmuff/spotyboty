@@ -385,6 +385,8 @@ statsBackdrop.addEventListener('wheel', (e) => {
     closeStats();
 }, { passive: false });
 
+bindMouseSheetDrag(statsSheet, () => isStatsOpen, closeStats);
+
 function hideLayerInstantly(el) {
     el.style.transition = 'none';
     el.classList.remove('visible');

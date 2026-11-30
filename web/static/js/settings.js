@@ -477,7 +477,6 @@ function bindMouseSheetDrag(sheetEl, isOpenFn, closeFn) {
 }
 
 bindMouseSheetDrag(settingsSheet, () => isSettingsOpen, closeSettings);
-bindMouseSheetDrag(statsSheet, () => isStatsOpen, closeStats);
 
 accentPalette.addEventListener('click', (e) => {
     const btn = e.target.closest('.accent-swatch');
