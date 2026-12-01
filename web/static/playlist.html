@@ -155,10 +155,12 @@
 
             <div class="fp-art-wrap">
                 <div class="fp-art-halo" aria-hidden="true"></div>
-                <div id="fpArtBox" class="fp-art-box">
-                    <span id="fpCoverFallback" class="fp-art-fallback">🎵</span>
-                    <img id="fpCoverA" src="" alt="">
-                    <img id="fpCoverB" src="" alt="">
+                <div id="fpArtBeat" class="fp-art-beat">
+                    <div id="fpArtBox" class="fp-art-box">
+                        <span id="fpCoverFallback" class="fp-art-fallback">🎵</span>
+                        <img id="fpCoverA" src="" alt="">
+                        <img id="fpCoverB" src="" alt="">
+                    </div>
                 </div>
             </div>
 
@@ -433,6 +435,14 @@
                                 <span class="setting-desc">Мягкое цветное свечение вокруг обложки трека</span>
                             </span>
                             <input type="checkbox" id="optCoverHalo" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                        </label>
+                        <label class="setting-row">
+                            <span class="setting-text">
+                                <span class="setting-title">Пульсация обложки под бит</span>
+                                <span class="setting-desc">Плавная реакция обложки и ауры в такт басу</span>
+                            </span>
+                            <input type="checkbox" id="optCoverBeat" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">

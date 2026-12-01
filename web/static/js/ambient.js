@@ -188,6 +188,7 @@ function stopAmbientRuntime() {
 }
 
 function syncAmbientRuntime() {
+    if (typeof syncCoverBeatRuntime === 'function') syncCoverBeatRuntime();
     const style = userSettings.ambientStyle || 'mesh';
     const motion = userSettings.ambientMotion || 'medium';
     const bgEnabled = Boolean(userSettings.ambientBg) && !userSettings.reducedMotion;

@@ -29,8 +29,14 @@ let audioFxPreGain = null;
 let audioFxFilters = [];
 let audioFxLimiter = null;
 let audioFxFadeGain = null;
+let audioFxAnalyser = null;
+let audioFxFreqData = null;
 let audioFxActiveTrackLufs = null;
 const loudnessFetchedIds = new Set();
+
+let coverBeatRafId = null;
+let coverBeatAvg = 0.25;
+let coverBeatEnergy = 0;
 
 let eqActiveDragIdx = -1;
 let eqActivePointerId = null;
@@ -38,6 +44,8 @@ let eqDotEls = [];
 
 const optAudioEq = document.getElementById('optAudioEq');
 const optLoudnessNorm = document.getElementById('optLoudnessNorm');
+const optCoverBeat = document.getElementById('optCoverBeat');
+const fpArtBeat = document.getElementById('fpArtBeat');
 const eqPanel = document.getElementById('eqPanel');
 const eqPresetSelect = document.getElementById('eqPresetSelect');
 const eqResetBtn = document.getElementById('eqResetBtn');
@@ -231,6 +239,11 @@ function initAudioFxGraph() {
         audioFxFadeGain = audioFxCtx.createGain();
         audioFxFadeGain.gain.value = 1.0;
 
+        audioFxAnalyser = audioFxCtx.createAnalyser();
+        audioFxAnalyser.fftSize = 512;
+        audioFxAnalyser.smoothingTimeConstant = 0.72;
+        audioFxFreqData = new Uint8Array(audioFxAnalyser.frequencyBinCount);
+
         let node = audioFxSource;
         node.connect(audioFxPreGain);
         node = audioFxPreGain;
@@ -240,7 +253,8 @@ function initAudioFxGraph() {
         }
         node.connect(audioFxLimiter);
         audioFxLimiter.connect(audioFxFadeGain);
-        audioFxFadeGain.connect(audioFxCtx.destination);
+        audioFxFadeGain.connect(audioFxAnalyser);
+        audioFxAnalyser.connect(audioFxCtx.destination);
         return true;
     } catch (e) {
         audioFxCtx = null;
@@ -262,7 +276,7 @@ function setAudioFxFadeGain(mult) {
 }
 
 function ensureAudioFxReady() {
-    if (!userSettings.eqEnabled && !userSettings.loudnessNorm) {
+    if (!userSettings.eqEnabled && !userSettings.loudnessNorm && !userSettings.coverBeat) {
         if (audioFxCtx && audioFxCtx.state === 'suspended') {
             audioFxCtx.resume().catch(() => {});
         }
@@ -275,6 +289,78 @@ function ensureAudioFxReady() {
         audioFxCtx.resume().catch(() => {});
     }
     applyAudioFxParams();
+}
+
+function resetCoverBeatVisual() {
+    coverBeatEnergy = 0;
+    if (fpArtBeat) fpArtBeat.style.transform = 'scale3d(1, 1, 1)';
+    if (typeof fullPlayer !== 'undefined' && fullPlayer) {
+        fullPlayer.style.setProperty('--beat-energy', '0');
+    }
+}
+
+function stopCoverBeatRuntime() {
+    if (coverBeatRafId !== null) {
+        cancelAnimationFrame(coverBeatRafId);
+        coverBeatRafId = null;
+    }
+    resetCoverBeatVisual();
+}
+
+function syncCoverBeatRuntime() {
+    const enabled = Boolean(userSettings.coverBeat) && !userSettings.reducedMotion;
+    const active = enabled && isFullPlayerOpen && !audio.paused && !document.hidden;
+    if (!active) {
+        stopCoverBeatRuntime();
+        return;
+    }
+
+    ensureAudioFxReady();
+    if (!audioFxAnalyser || !audioFxFreqData) {
+        stopCoverBeatRuntime();
+        return;
+    }
+
+    if (coverBeatRafId !== null) return;
+
+    const tick = () => {
+        const stillActive = Boolean(userSettings.coverBeat) && !userSettings.reducedMotion &&
+            isFullPlayerOpen && !audio.paused && !document.hidden && audioFxAnalyser && audioFxFreqData;
+        if (!stillActive) {
+            stopCoverBeatRuntime();
+            return;
+        }
+
+        audioFxAnalyser.getByteFrequencyData(audioFxFreqData);
+        // Берём низкие и нижне-средние частоты (суб-бас + бочка ≈ 0..360 Гц)
+        const bassRaw = (
+            audioFxFreqData[0] * 0.65 +
+            audioFxFreqData[1] * 1.25 +
+            audioFxFreqData[2] * 1.15 +
+            audioFxFreqData[3] * 0.85
+        ) / (3.9 * 255);
+
+        // Адаптивное скользящее среднее — чтобы тихие и громкие треки пульсировали одинаково красиво
+        coverBeatAvg = coverBeatAvg * 0.96 + bassRaw * 0.04;
+        const punch = Math.max(0, (bassRaw - coverBeatAvg * 0.86) * 2.5);
+        const target = Math.max(0, Math.min(1, punch + bassRaw * 0.22));
+
+        // Быстрая атака на удар бочки и мягкий плавный спад
+        const smooth = target > coverBeatEnergy ? 0.36 : 0.13;
+        coverBeatEnergy += (target - coverBeatEnergy) * smooth;
+
+        const scale = 1 + coverBeatEnergy * 0.058;
+        if (fpArtBeat) {
+            fpArtBeat.style.transform = `scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`;
+        }
+        if (typeof fullPlayer !== 'undefined' && fullPlayer) {
+            fullPlayer.style.setProperty('--beat-energy', coverBeatEnergy.toFixed(3));
+        }
+
+        coverBeatRafId = requestAnimationFrame(tick);
+    };
+
+    coverBeatRafId = requestAnimationFrame(tick);
 }
 
 function applyAudioFxParams() {
@@ -375,6 +461,7 @@ function syncAudioFxUI() {
 
     if (optAudioEq) optAudioEq.checked = eqOn;
     if (optLoudnessNorm) optLoudnessNorm.checked = normOn;
+    if (optCoverBeat) optCoverBeat.checked = Boolean(userSettings.coverBeat);
     if (eqPanel) eqPanel.classList.toggle('eq-disabled', !eqOn);
     if (eqPresetSelect) {
         eqPresetSelect.value = (activePreset === 'custom' || EQ_PRESETS[activePreset]) ? activePreset : 'flat';
@@ -526,13 +613,27 @@ if (eqResetBtn) {
     });
 }
 
+if (optCoverBeat) {
+    optCoverBeat.addEventListener('change', () => {
+        userSettings.coverBeat = optCoverBeat.checked;
+        saveUserSettings();
+        applyUserSettings();
+        if (userSettings.coverBeat) {
+            ensureAudioFxReady();
+        }
+        syncCoverBeatRuntime();
+        haptic('light');
+    });
+}
+
 if (audio) {
     audio.addEventListener('play', () => {
-        if (userSettings.eqEnabled || userSettings.loudnessNorm) {
+        if (userSettings.eqEnabled || userSettings.loudnessNorm || userSettings.coverBeat) {
             ensureAudioFxReady();
         } else if (audioFxCtx && audioFxCtx.state === 'suspended') {
             audioFxCtx.resume().catch(() => {});
         }
+        syncCoverBeatRuntime();
     });
 }
 
