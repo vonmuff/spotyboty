@@ -2,6 +2,7 @@ defmodule RoomsElixirWeb.UserSocket do
   use Phoenix.Socket
 
   channel "room:*", RoomsElixirWeb.RoomChannel
+  channel "user:*", RoomsElixirWeb.UserChannel
 
   @impl true
   def connect(params, socket, _connect_info) do

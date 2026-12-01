@@ -56,4 +56,38 @@ defmodule RoomsElixirTest do
     bad_track = Map.put(track, "stream_url", "https://evil.example/a.mp3")
     assert {:error, :invalid_media_url} = RoomServer.sync_track(room_id, 101, bad_track, true)
   end
+
+  test "Internal notify endpoint authenticates and broadcasts user events via PubSub" do
+    Application.put_env(:rooms_elixir, :internal_notify_secret, "test-secret-123")
+    Phoenix.PubSub.subscribe(RoomsElixir.PubSub, "user_events:777")
+
+    opts = RoomsElixirWeb.Router.init([])
+
+    # Unauthorized request must return 401
+    bad_conn =
+      Plug.Test.conn(:post, "/internal/notify", Jason.encode!(%{user_id: 777, event: "playlist_updated"}))
+      |> Plug.Conn.put_req_header("content-type", "application/json")
+      |> Plug.Conn.put_req_header("x-internal-secret", "wrong")
+      |> RoomsElixirWeb.Router.call(opts)
+
+    assert bad_conn.status == 401
+
+    # Valid request returns 200 and delivers PubSub event
+    ok_conn =
+      Plug.Test.conn(
+        :post,
+        "/internal/notify",
+        Jason.encode!(%{
+          user_id: 777,
+          event: "playlist_updated",
+          payload: %{action: "added", file_id: "file_abc"}
+        })
+      )
+      |> Plug.Conn.put_req_header("content-type", "application/json")
+      |> Plug.Conn.put_req_header("x-internal-secret", "test-secret-123")
+      |> RoomsElixirWeb.Router.call(opts)
+
+    assert ok_conn.status == 200
+    assert_receive {:user_event, "playlist_updated", %{"action" => "added", "file_id" => "file_abc"}}
+  end
 end

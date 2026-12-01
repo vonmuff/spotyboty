@@ -23,6 +23,14 @@ config :rooms_elixir, RoomsElixirWeb.Endpoint,
   secret_key_base: secret_key_base,
   server: config_env() != :test
 
+bot_token = System.get_env("BOT_TOKEN") || ""
+
+internal_notify_secret =
+  System.get_env("ROOMS_INTERNAL_SECRET") ||
+    :crypto.hash(:sha256, "rooms-internal:" <> bot_token)
+    |> Base.encode16(case: :lower)
+
 config :rooms_elixir,
-  bot_token: System.get_env("BOT_TOKEN") || "",
+  bot_token: bot_token,
+  internal_notify_secret: internal_notify_secret,
   allow_dev_auth: System.get_env("ROOMS_ALLOW_DEV_AUTH") in ["1", "true"]
