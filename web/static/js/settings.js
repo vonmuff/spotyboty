@@ -730,44 +730,58 @@ const optWaveformSeek = document.getElementById('optWaveformSeek');
 const fpWaveform = document.getElementById('fpWaveform');
 const WAVEFORM_BARS = 64;
 const waveformCache = new Map();
-let waveformBarEls = [];
+let waveformBaseBars = [];
+let waveformFillBars = [];
 let waveformActiveFileId = null;
 let waveformFetchSeq = 0;
 
 function initWaveformBars() {
-    if (!fpWaveform || waveformBarEls.length === WAVEFORM_BARS) return;
+    if (!fpWaveform || waveformBaseBars.length === WAVEFORM_BARS) return;
     fpWaveform.innerHTML = '';
-    waveformBarEls = [];
+    const baseLayer = document.createElement('div');
+    baseLayer.className = 'fp-waveform-layer fp-waveform-base';
+    const fillLayer = document.createElement('div');
+    fillLayer.className = 'fp-waveform-layer fp-waveform-fill';
+
+    waveformBaseBars = [];
+    waveformFillBars = [];
     for (let i = 0; i < WAVEFORM_BARS; i++) {
-        const bar = document.createElement('span');
-        bar.className = 'wf-bar';
-        bar.style.height = `${Math.round(18 + 26 * Math.abs(Math.sin((i / WAVEFORM_BARS) * Math.PI * 3.5)))}%`;
-        fpWaveform.appendChild(bar);
-        waveformBarEls.push(bar);
+        const h = `${Math.round(18 + 26 * Math.abs(Math.sin((i / WAVEFORM_BARS) * Math.PI * 3.5)))}%`;
+        const b1 = document.createElement('span');
+        b1.className = 'wf-bar';
+        b1.style.height = h;
+        baseLayer.appendChild(b1);
+        waveformBaseBars.push(b1);
+
+        const b2 = document.createElement('span');
+        b2.className = 'wf-bar';
+        b2.style.height = h;
+        fillLayer.appendChild(b2);
+        waveformFillBars.push(b2);
     }
+    fpWaveform.appendChild(baseLayer);
+    fpWaveform.appendChild(fillLayer);
 }
 
 function applyWaveformPeaks(peaks, isPlaceholder = false) {
     if (!fpWaveform) return;
     initWaveformBars();
     fpWaveform.classList.toggle('wf-loading', Boolean(isPlaceholder));
-    const count = waveformBarEls.length;
+    const count = waveformBaseBars.length;
     for (let i = 0; i < count; i++) {
         const val = Array.isArray(peaks) && peaks.length > 0
             ? peaks[Math.min(peaks.length - 1, Math.floor((i / count) * peaks.length))]
             : Math.round(18 + 28 * Math.abs(Math.sin((i / count) * Math.PI * 3.5)));
-        waveformBarEls[i].style.height = `${Math.max(8, Math.min(100, Number(val) || 12))}%`;
+        const h = `${Math.max(8, Math.min(100, Number(val) || 12))}%`;
+        waveformBaseBars[i].style.height = h;
+        waveformFillBars[i].style.height = h;
     }
 }
 
 function updateWaveformProgress(pct) {
-    if (!waveformBarEls.length) return;
-    const count = waveformBarEls.length;
-    const activeIdx = pct > 0 ? Math.min(count - 1, Math.floor((pct / 100) * count)) : -1;
-    for (let i = 0; i < count; i++) {
-        waveformBarEls[i].classList.toggle('played', i < activeIdx);
-        waveformBarEls[i].classList.toggle('active', i === activeIdx);
-    }
+    if (!fpWaveform) return;
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    fpWaveform.style.setProperty('--wf-progress', `${clamped.toFixed(3)}%`);
 }
 
 function loadWaveformForTrack(track) {

@@ -3341,11 +3341,8 @@ body.is-offline .track-item.offline-unavailable {
     display: none;
     position: absolute;
     inset: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 2px;
-    padding: 2px 0;
     pointer-events: none;
+    --wf-progress: 0%;
 }
 
 body.waveform-seek .fp-progress .seek-wrapper {
@@ -3358,7 +3355,22 @@ body.waveform-seek .fp-progress .seek-thumb {
 }
 
 body.waveform-seek .fp-waveform {
+    display: block;
+}
+
+.fp-waveform-layer {
+    position: absolute;
+    inset: 0;
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    padding: 2px 0;
+}
+
+.fp-waveform-fill {
+    clip-path: inset(0 calc(100% - var(--wf-progress, 0%)) 0 0);
+    will-change: clip-path;
 }
 
 .wf-bar {
@@ -3368,30 +3380,21 @@ body.waveform-seek .fp-waveform {
     height: 20%;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.24);
-    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease;
+    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fp-waveform-fill .wf-bar {
+    background: var(--accent);
 }
 
 .fp-waveform.wf-loading .wf-bar {
     opacity: 0.65;
 }
 
-.wf-bar.played {
-    background: var(--accent);
-}
-
-.wf-bar.active {
-    background: #ffffff;
-    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 75%, transparent);
-}
-
-:root[data-fp-theme="light"] .wf-bar {
+:root[data-fp-theme="light"] .fp-waveform-base .wf-bar {
     background: rgba(15, 23, 42, 0.2);
 }
 
-:root[data-fp-theme="light"] .wf-bar.played {
+:root[data-fp-theme="light"] .fp-waveform-fill .wf-bar {
     background: var(--accent);
-}
-
-:root[data-fp-theme="light"] .wf-bar.active {
-    background: #0f172a;
 }
