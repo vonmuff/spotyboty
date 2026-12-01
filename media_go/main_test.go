@@ -101,3 +101,14 @@ func TestComputeWaveformFromPCM(t *testing.T) {
 		t.Fatalf("expected loud middle (%d) > quiet intro (%d)", peaks[32], peaks[4])
 	}
 }
+
+func TestParseIntegratedLUFS(t *testing.T) {
+	sample := "Summary:\n  Integrated loudness:\n    I:         -9.4 LUFS\n    Threshold: -19.8 LUFS\n"
+	val := parseIntegratedLUFS(sample)
+	if val == nil || *val != -9.4 {
+		t.Fatalf("expected -9.4, got %v", val)
+	}
+	if parseIntegratedLUFS("no loudness here") != nil {
+		t.Fatal("expected nil for unmatched stderr")
+	}
+}

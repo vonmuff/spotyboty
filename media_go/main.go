@@ -32,6 +32,7 @@ type MediaServer struct {
 	signKey       string
 	db            *sql.DB
 	coversDir     string
+	thumbsDir     string
 	waveformsDir  string
 	audioCache    *DiskLRUCache
 	httpClient    *http.Client
@@ -46,6 +47,8 @@ type MediaServer struct {
 	audioFlight    singleflight.Group
 	waveformFlight singleflight.Group
 	waveformSem    chan struct{}
+	thumbFlight    singleflight.Group
+	thumbSem       chan struct{}
 
 	cacheHits     atomic.Int64
 	cacheMisses   atomic.Int64
@@ -74,6 +77,11 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 		return nil, fmt.Errorf("init waveforms dir: %w", err)
 	}
 
+	thumbsDir := filepath.Join(dataDir, "covers_cache", "thumbs")
+	if err := os.MkdirAll(thumbsDir, 0o755); err != nil {
+		return nil, fmt.Errorf("init thumbs dir: %w", err)
+	}
+
 	upstreamURL, err := url.Parse(pythonUpstream)
 	if err != nil {
 		return nil, fmt.Errorf("parse python upstream: %w", err)
@@ -91,6 +99,7 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 		signKey:      DeriveMediaSignKey(botToken),
 		db:           db,
 		coversDir:    filepath.Join(dataDir, "covers_cache"),
+		thumbsDir:    thumbsDir,
 		waveformsDir: waveformsDir,
 		audioCache:   audioCache,
 		httpClient:   &http.Client{Transport: transport, Timeout: 60 * time.Second},
@@ -98,6 +107,7 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 		rowidCache:   make(map[int64]string, 512),
 		tgPathCache:  make(map[string]tgFilePathEntry, 256),
 		waveformSem:  make(chan struct{}, 1),
+		thumbSem:     make(chan struct{}, 2),
 	}, nil
 }
 
@@ -247,6 +257,7 @@ func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (str
 		if err != nil {
 			return "", err
 		}
+		go s.warmTrackAnalysis(fileID)
 		return cachedPath, nil
 	})
 	if err != nil {
@@ -309,6 +320,16 @@ func (s *MediaServer) handleCover(w http.ResponseWriter, r *http.Request) {
 	coverPath := filepath.Join(s.coversDir, MD5Hex(fileID)+".jpg")
 	if info, err := os.Stat(coverPath); err == nil && !info.IsDir() && info.Size() > 0 {
 		s.coverHits.Add(1)
+		if thumbSize := parseAllowedThumbSize(r.URL.Query().Get("w")); thumbSize > 0 {
+			if thumbPath, ct, ok := s.getOrCreateCoverThumb(r.Context(), fileID, coverPath, thumbSize, clientAcceptsWebP(r)); ok {
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Vary", "Accept")
+				w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
+				w.Header().Set("X-Media-Cache", "go-cover-thumb")
+				http.ServeFile(w, r, thumbPath)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Header().Set("Cache-Control", "public, max-age=21600, immutable")
 		w.Header().Set("X-Media-Cache", "go-cover")

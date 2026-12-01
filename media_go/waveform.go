@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -10,13 +11,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"time"
 )
 
 const WaveformBars = 64
 
 type WaveformResponse struct {
-	Peaks []int `json:"peaks"`
+	Peaks        []int    `json:"peaks"`
+	LoudnessLUFS *float64 `json:"loudness_lufs,omitempty"`
+}
+
+var (
+	reSummaryLUFS = regexp.MustCompile(`Integrated loudness:\s*[\r\n]+\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS`)
+	reInlineLUFS  = regexp.MustCompile(`\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS`)
+)
+
+func parseIntegratedLUFS(stderr string) *float64 {
+	matches := reSummaryLUFS.FindAllStringSubmatch(stderr, -1)
+	if len(matches) == 0 {
+		matches = reInlineLUFS.FindAllStringSubmatch(stderr, -1)
+	}
+	if len(matches) == 0 {
+		return nil
+	}
+	val, err := strconv.ParseFloat(matches[len(matches)-1][1], 64)
+	if err != nil || val < -50.0 || val > 0.0 {
+		return nil
+	}
+	rounded := math.Round(val*100) / 100
+	return &rounded
 }
 
 // computeWaveformFromPCM streams s16le mono PCM and downsamples RMS energy into `bars` values in [8..100].
@@ -139,43 +164,55 @@ func computeWaveformFromPCM(r io.Reader, bars int) ([]int, error) {
 	return peaks, nil
 }
 
-func extractWaveformFromFile(ctx context.Context, audioPath string, bars int) ([]int, error) {
-	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+// extractAudioAnalysis runs a single ffmpeg pass that measures EBU R128 LUFS at native sample rate
+// on stderr while streaming 4 kHz mono s16le PCM to stdout for 64-bar waveform extraction.
+func extractAudioAnalysis(ctx context.Context, audioPath string, bars int) ([]int, *float64, error) {
+	runCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(
 		runCtx,
 		"ffmpeg",
 		"-hide_banner",
-		"-loglevel", "error",
+		"-nostats",
 		"-i", audioPath,
 		"-vn",
-		"-ac", "1",
-		"-ar", "4000",
+		"-af", "ebur128,aformat=channel_layouts=mono,aresample=4000",
 		"-f", "s16le",
 		"-",
 	)
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	peaks, readErr := computeWaveformFromPCM(stdout, bars)
 	waitErr := cmd.Wait()
 	if readErr != nil {
-		return nil, readErr
+		return nil, nil, readErr
 	}
 	if waitErr != nil {
-		return nil, waitErr
+		return nil, nil, waitErr
 	}
-	return peaks, nil
+	lufs := parseIntegratedLUFS(stderrBuf.String())
+	return peaks, lufs, nil
 }
 
 func (s *MediaServer) waveformCachePath(fileID string) string {
 	return filepath.Join(s.waveformsDir, MD5Hex(fileID)+".json")
+}
+
+// warmTrackAnalysis computes waveform + LUFS in a background goroutine right after audio is cached.
+func (s *MediaServer) warmTrackAnalysis(fileID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	_, _ = s.getOrComputeWaveform(ctx, fileID)
 }
 
 func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) ([]byte, error) {
@@ -201,12 +238,15 @@ func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) (
 			return nil, ctx.Err()
 		}
 
-		peaks, err := extractWaveformFromFile(ctx, audioPath, WaveformBars)
+		peaks, lufs, err := extractAudioAnalysis(ctx, audioPath, WaveformBars)
 		if err != nil {
 			return nil, err
 		}
 
-		encoded, err := json.Marshal(WaveformResponse{Peaks: peaks})
+		encoded, err := json.Marshal(WaveformResponse{
+			Peaks:        peaks,
+			LoudnessLUFS: lufs,
+		})
 		if err != nil {
 			return nil, err
 		}
