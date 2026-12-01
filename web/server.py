@@ -46,6 +46,7 @@ _bot_username_cache: Optional[str] = None
 _playlist_event_queues: dict[int, set[asyncio.Queue]] = {}
 ROOMS_WS_UPSTREAM = os.getenv("ROOMS_WS_UPSTREAM", "http://127.0.0.1:4000/ws/rooms/websocket")
 ROOMS_NOTIFY_URL = os.getenv("ROOMS_NOTIFY_URL", "http://127.0.0.1:4000/internal/notify")
+MEDIA_GO_UPSTREAM = os.getenv("MEDIA_GO_UPSTREAM", "http://127.0.0.1:4100")
 _INTERNAL_NOTIFY_SECRET = os.getenv("ROOMS_INTERNAL_SECRET") or hashlib.sha256(
     f"rooms-internal:{BOT_TOKEN or ''}".encode("utf-8")
 ).hexdigest()
@@ -527,6 +528,31 @@ async def get_track_loudness(request):
             await conn.commit()
 
     return web.json_response({'file_id': file_id, 'loudness_lufs': lufs})
+
+
+@routes.get('/api/waveform')
+async def proxy_waveform(request):
+    """Проксирует /api/waveform в Go media_go (127.0.0.1:4100), чтобы работало без правок Nginx."""
+    qs = request.query_string
+    target_url = f"{MEDIA_GO_UPSTREAM}/api/waveform" + (f"?{qs}" if qs else "")
+    try:
+        session = _get_http_session()
+        async with session.get(target_url, timeout=18.0) as resp:
+            body = await resp.read()
+            headers = {}
+            if resp.headers.get("Cache-Control"):
+                headers["Cache-Control"] = resp.headers["Cache-Control"]
+            if resp.headers.get("X-Media-Cache"):
+                headers["X-Media-Cache"] = resp.headers["X-Media-Cache"]
+            return web.Response(
+                body=body,
+                status=resp.status,
+                content_type=resp.content_type or "application/json",
+                headers=headers,
+            )
+    except Exception as e:
+        logger.debug("Waveform proxy error: %s", e)
+        return web.json_response({'error': 'Waveform unavailable'}, status=503)
 
 
 @routes.delete('/api/playlist')
