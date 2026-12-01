@@ -51,6 +51,6 @@ defmodule RoomsElixirWeb.Router do
   end
 
   match _ do
-    send_resp(404, "Not found")
+    send_resp(conn, 404, "Not found")
   end
 end
