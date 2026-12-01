@@ -79,6 +79,7 @@ function playTrackById(fileId, shouldScroll = false) {
     setMarqueeText(fpTitle, titleText);
     setMarqueeText(fpArtist, artistText);
     crossfadeFullPlayerCover(track.cover_url, nextCoverInstant);
+    if (typeof loadWaveformForTrack === 'function') loadWaveformForTrack(track);
     preloadNeighborCovers();
 
     pendingResumeTime = null;

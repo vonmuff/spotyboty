@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS = {
     ambientMotion: 'medium', // 'off' | 'soft' | 'medium' | 'vivid'
     coverHalo: true,
     coverBeat: false,
+    waveformSeek: false,
     playbackRate: 1,
     volume: 1,
     audioFade: true,
@@ -250,6 +251,7 @@ function applyUserSettings() {
     document.body.dataset.ambientMotion = userSettings.ambientMotion || 'medium';
     document.body.classList.toggle('cover-halo', Boolean(userSettings.coverHalo));
     document.body.classList.toggle('cover-beat', Boolean(userSettings.coverBeat) && !userSettings.reducedMotion);
+    document.body.classList.toggle('waveform-seek', Boolean(userSettings.waveformSeek));
     document.body.classList.toggle('hide-send-btn', Boolean(userSettings.hideSendBtn));
     document.body.classList.toggle('hide-delete-btn', Boolean(userSettings.hideDeleteBtn));
     document.body.classList.toggle('compact-list', userSettings.density === 'compact');

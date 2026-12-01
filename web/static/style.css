@@ -3335,3 +3335,63 @@ body.is-offline .track-item.offline-unavailable {
     background: var(--surface-chip-hover);
     border-color: var(--text-secondary);
 }
+
+/* ===== SoundCloud-style Waveform Progress Bar ===== */
+.fp-waveform {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    padding: 2px 0;
+    pointer-events: none;
+}
+
+body.waveform-seek .fp-progress .seek-wrapper {
+    height: 38px;
+}
+
+body.waveform-seek .fp-progress .seek-track,
+body.waveform-seek .fp-progress .seek-thumb {
+    display: none;
+}
+
+body.waveform-seek .fp-waveform {
+    display: flex;
+}
+
+.wf-bar {
+    flex: 1;
+    min-width: 2px;
+    max-width: 4px;
+    height: 20%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease;
+}
+
+.fp-waveform.wf-loading .wf-bar {
+    opacity: 0.65;
+}
+
+.wf-bar.played {
+    background: var(--accent);
+}
+
+.wf-bar.active {
+    background: #ffffff;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+:root[data-fp-theme="light"] .wf-bar {
+    background: rgba(15, 23, 42, 0.2);
+}
+
+:root[data-fp-theme="light"] .wf-bar.played {
+    background: var(--accent);
+}
+
+:root[data-fp-theme="light"] .wf-bar.active {
+    background: #0f172a;
+}

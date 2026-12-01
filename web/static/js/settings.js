@@ -282,6 +282,8 @@ function syncSettingsUI() {
     optReducedMotion.checked = Boolean(userSettings.reducedMotion);
     optHaptic.checked = Boolean(userSettings.haptic);
     if (optMobileFullscreen) optMobileFullscreen.checked = Boolean(userSettings.mobileFullscreen);
+    const optWaveformSeekEl = document.getElementById('optWaveformSeek');
+    if (optWaveformSeekEl) optWaveformSeekEl.checked = Boolean(userSettings.waveformSeek);
     if (typeof syncAudioFxUI === 'function') syncAudioFxUI();
 }
 
@@ -724,6 +726,110 @@ if (optMobileFullscreen) {
     });
 }
 
+const optWaveformSeek = document.getElementById('optWaveformSeek');
+const fpWaveform = document.getElementById('fpWaveform');
+const WAVEFORM_BARS = 64;
+const waveformCache = new Map();
+let waveformBarEls = [];
+let waveformActiveFileId = null;
+let waveformFetchSeq = 0;
+
+function initWaveformBars() {
+    if (!fpWaveform || waveformBarEls.length === WAVEFORM_BARS) return;
+    fpWaveform.innerHTML = '';
+    waveformBarEls = [];
+    for (let i = 0; i < WAVEFORM_BARS; i++) {
+        const bar = document.createElement('span');
+        bar.className = 'wf-bar';
+        bar.style.height = `${Math.round(18 + 26 * Math.abs(Math.sin((i / WAVEFORM_BARS) * Math.PI * 3.5)))}%`;
+        fpWaveform.appendChild(bar);
+        waveformBarEls.push(bar);
+    }
+}
+
+function applyWaveformPeaks(peaks, isPlaceholder = false) {
+    if (!fpWaveform) return;
+    initWaveformBars();
+    fpWaveform.classList.toggle('wf-loading', Boolean(isPlaceholder));
+    const count = waveformBarEls.length;
+    for (let i = 0; i < count; i++) {
+        const val = Array.isArray(peaks) && peaks.length > 0
+            ? peaks[Math.min(peaks.length - 1, Math.floor((i / count) * peaks.length))]
+            : Math.round(18 + 28 * Math.abs(Math.sin((i / count) * Math.PI * 3.5)));
+        waveformBarEls[i].style.height = `${Math.max(8, Math.min(100, Number(val) || 12))}%`;
+    }
+}
+
+function updateWaveformProgress(pct) {
+    if (!waveformBarEls.length) return;
+    const count = waveformBarEls.length;
+    const activeIdx = pct > 0 ? Math.min(count - 1, Math.floor((pct / 100) * count)) : -1;
+    for (let i = 0; i < count; i++) {
+        waveformBarEls[i].classList.toggle('played', i < activeIdx);
+        waveformBarEls[i].classList.toggle('active', i === activeIdx);
+    }
+}
+
+function loadWaveformForTrack(track) {
+    if (!fpWaveform || !userSettings.waveformSeek) return;
+    initWaveformBars();
+    if (!track || !track.file_id || !track.stream_url) {
+        waveformActiveFileId = null;
+        applyWaveformPeaks(null, false);
+        return;
+    }
+
+    const fileId = track.file_id;
+    waveformActiveFileId = fileId;
+
+    if (waveformCache.has(fileId)) {
+        applyWaveformPeaks(waveformCache.get(fileId), false);
+        return;
+    }
+
+    applyWaveformPeaks(null, true);
+    if (typeof isOfflineMode !== 'undefined' && isOfflineMode) return;
+
+    const wfUrl = track.stream_url.replace('/api/stream', '/api/waveform');
+    const reqSeq = ++waveformFetchSeq;
+
+    fetch(wfUrl, { headers: authHeaders(), credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+            if (!data || !Array.isArray(data.peaks) || data.peaks.length === 0) return;
+            if (waveformCache.size >= 300) {
+                waveformCache.delete(waveformCache.keys().next().value);
+            }
+            waveformCache.set(fileId, data.peaks);
+            if (waveformActiveFileId === fileId && reqSeq === waveformFetchSeq) {
+                applyWaveformPeaks(data.peaks, false);
+            }
+        })
+        .catch(() => {
+            if (waveformActiveFileId === fileId) {
+                fpWaveform.classList.remove('wf-loading');
+            }
+        });
+}
+
+if (optWaveformSeek) {
+    optWaveformSeek.addEventListener('change', () => {
+        userSettings.waveformSeek = optWaveformSeek.checked;
+        saveUserSettings();
+        applyUserSettings();
+        if (userSettings.waveformSeek && currentFileId) {
+            const cur = allTracks.find((t) => t.file_id === currentFileId);
+            if (cur) loadWaveformForTrack(cur);
+            if (audio.duration > 0) {
+                updateWaveformProgress((audio.currentTime / audio.duration) * 100);
+            }
+        }
+        haptic('light');
+    });
+}
+
+initWaveformBars();
+
 settingsResetBtn.addEventListener('click', () => {
     userSettings = { ...DEFAULT_SETTINGS };
     saveUserSettings();
@@ -787,6 +893,9 @@ function setProgressVisual(current, duration) {
 
     fpSeekFill.style.width = `${pct}%`;
     fpSeekThumb.style.left = `${pct}%`;
+    if (userSettings.waveformSeek) {
+        updateWaveformProgress(pct);
+    }
     fpCurrentTime.textContent = formattedCurrent;
     fpTotalTime.textContent = formattedTotal;
 
