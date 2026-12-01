@@ -510,8 +510,27 @@ async def get_track_loudness(request):
             if row and row[0] is not None:
                 return web.json_response({'file_id': file_id, 'loudness_lufs': row[0]})
 
-    # Если трек уже лежит в локальном дисковом кэше media_go — замеряем LUFS за ~0.2 сек без запросов к Telegram
+    # Сначала проверяем JSON, который media_go уже посчитал в фоне при кэшировании трека (0 мс)
     safe_hash = hashlib.md5(file_id.encode("utf-8")).hexdigest()
+    wf_json = os.path.join(DATA_DIR, "waveforms", f"{safe_hash}.json")
+    if os.path.isfile(wf_json):
+        try:
+            with open(wf_json, "r", encoding="utf-8") as f:
+                wf_data = json.load(f)
+            lufs_val = wf_data.get("loudness_lufs")
+            if isinstance(lufs_val, (int, float)) and -50.0 <= float(lufs_val) <= 0.0:
+                lufs = round(float(lufs_val), 2)
+                async with aiosqlite.connect(DB_PATH) as conn:
+                    await conn.execute(
+                        "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                        (file_id, lufs),
+                    )
+                    await conn.commit()
+                return web.json_response({'file_id': file_id, 'loudness_lufs': lufs})
+        except Exception:
+            pass
+
+    # Иначе, если трек уже лежит в локальном дисковом кэше media_go — замеряем LUFS за ~0.2 сек без запросов к Telegram
     cached_audio = os.path.join(AUDIO_CACHE_DIR, f"{safe_hash}.mp3")
     if not os.path.isfile(cached_audio):
         return web.json_response({'file_id': file_id, 'loudness_lufs': None})
