@@ -811,6 +811,13 @@ function loadWaveformForTrack(track) {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
             if (!data || !Array.isArray(data.peaks) || data.peaks.length === 0) return;
+            if (typeof data.loudness_lufs === 'number' && Number.isFinite(data.loudness_lufs)) {
+                const t = allTracks.find((x) => x.file_id === fileId);
+                if (t) t.loudness_lufs = data.loudness_lufs;
+                if (currentFileId === fileId && typeof applyAudioFxForTrack === 'function') {
+                    applyAudioFxForTrack(t || { file_id: fileId, loudness_lufs: data.loudness_lufs });
+                }
+            }
             if (waveformCache.size >= 300) {
                 waveformCache.delete(waveformCache.keys().next().value);
             }

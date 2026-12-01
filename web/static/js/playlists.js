@@ -83,7 +83,7 @@ function restoreLastTrackIfEnabled() {
     setMarqueeText(playerTitle, titleText);
     playerArtist.textContent = artistText;
     playerCover.style.visibility = 'visible';
-    playerCover.src = track.cover_url;
+    playerCover.src = track.cover_url ? `${track.cover_url}&w=128` : '';
 
     setMarqueeText(fpTitle, titleText);
     setMarqueeText(fpArtist, artistText);
@@ -1146,7 +1146,7 @@ function renderTracks(options = {}) {
         wrap.className = wrapClasses.join(' ');
         wrap.dataset.fileId = track.file_id;
 
-        const coverUrl = track.cover_url;
+        const coverUrl = track.cover_url ? `${track.cover_url}&w=128` : '';
         const eqHtml = isCurrent
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';

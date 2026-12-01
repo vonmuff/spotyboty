@@ -111,7 +111,7 @@ function renderStatsContent(data) {
                             <span class="stats-track-rank">${i + 1}</span>
                             <div class="stats-track-cover">
                                 ${t.cover_url
-                                    ? `<img src="${t.cover_url}" alt="" loading="lazy" onerror="this.style.display='none'; this.parentElement.textContent='🎵';">`
+                                    ? `<img src="${t.cover_url}&w=128" alt="" loading="lazy" onerror="this.style.display='none'; this.parentElement.textContent='🎵';">`
                                     : '🎵'}
                             </div>
                             <div class="stats-track-info">

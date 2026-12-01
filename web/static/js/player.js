@@ -74,7 +74,7 @@ function playTrackById(fileId, shouldScroll = false) {
     playerArtist.textContent = artistText;
 
     playerCover.style.visibility = 'visible';
-    playerCover.src = track.cover_url;
+    playerCover.src = track.cover_url ? `${track.cover_url}&w=128` : '';
 
     setMarqueeText(fpTitle, titleText);
     setMarqueeText(fpArtist, artistText);
