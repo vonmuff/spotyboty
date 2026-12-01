@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /media_go .
 
 FROM alpine:latest AS runtime
 
-RUN apk add --no-cache ca-certificates curl
+RUN apk add --no-cache ca-certificates curl ffmpeg
 WORKDIR /app
 COPY --from=build /media_go /app/media_go
 

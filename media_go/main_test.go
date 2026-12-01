@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"testing"
 	"time"
@@ -64,5 +65,39 @@ func TestDiskLRUCachePutGetEvict(t *testing.T) {
 	}
 	if _, ok := cache.Get("fid_3"); !ok {
 		t.Fatal("expected newest entry fid_3 to remain cached")
+	}
+}
+
+func TestComputeWaveformFromPCM(t *testing.T) {
+	// Synthesize 3 sections: quiet (amp 1000), loud (amp 24000), medium (amp 8000)
+	var pcm bytes.Buffer
+	writeSection := func(samples int, amp int16) {
+		for i := 0; i < samples; i++ {
+			v := amp
+			if i%2 == 1 {
+				v = -amp
+			}
+			_ = binary.Write(&pcm, binary.LittleEndian, v)
+		}
+	}
+	writeSection(4096, 1000)
+	writeSection(4096, 24000)
+	writeSection(4096, 8000)
+
+	peaks, err := computeWaveformFromPCM(&pcm, 64)
+	if err != nil {
+		t.Fatalf("computeWaveformFromPCM: %v", err)
+	}
+	if len(peaks) != 64 {
+		t.Fatalf("expected 64 bars, got %d", len(peaks))
+	}
+	for i, p := range peaks {
+		if p < 8 || p > 100 {
+			t.Fatalf("bar %d out of range [8..100]: %d", i, p)
+		}
+	}
+	// Loud middle section should clearly exceed quiet intro
+	if peaks[32] <= peaks[4] {
+		t.Fatalf("expected loud middle (%d) > quiet intro (%d)", peaks[32], peaks[4])
 	}
 }

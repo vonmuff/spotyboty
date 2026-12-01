@@ -32,6 +32,7 @@ type MediaServer struct {
 	signKey       string
 	db            *sql.DB
 	coversDir     string
+	waveformsDir  string
 	audioCache    *DiskLRUCache
 	httpClient    *http.Client
 	pythonProxy   *httputil.ReverseProxy
@@ -39,10 +40,12 @@ type MediaServer struct {
 	rowidMu       sync.RWMutex
 	rowidCache    map[int64]string
 
-	tgPathMu      sync.RWMutex
-	tgPathCache   map[string]tgFilePathEntry
-	tgPathFlight  singleflight.Group
-	audioFlight   singleflight.Group
+	tgPathMu       sync.RWMutex
+	tgPathCache    map[string]tgFilePathEntry
+	tgPathFlight   singleflight.Group
+	audioFlight    singleflight.Group
+	waveformFlight singleflight.Group
+	waveformSem    chan struct{}
 
 	cacheHits     atomic.Int64
 	cacheMisses   atomic.Int64
@@ -66,6 +69,11 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 		return nil, fmt.Errorf("init audio cache: %w", err)
 	}
 
+	waveformsDir := filepath.Join(dataDir, "waveforms")
+	if err := os.MkdirAll(waveformsDir, 0o755); err != nil {
+		return nil, fmt.Errorf("init waveforms dir: %w", err)
+	}
+
 	upstreamURL, err := url.Parse(pythonUpstream)
 	if err != nil {
 		return nil, fmt.Errorf("parse python upstream: %w", err)
@@ -79,15 +87,17 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 	}
 
 	return &MediaServer{
-		botToken:    botToken,
-		signKey:     DeriveMediaSignKey(botToken),
-		db:          db,
-		coversDir:   filepath.Join(dataDir, "covers_cache"),
-		audioCache:  audioCache,
-		httpClient:  &http.Client{Transport: transport, Timeout: 60 * time.Second},
-		pythonProxy: proxy,
-		rowidCache:  make(map[int64]string, 512),
-		tgPathCache: make(map[string]tgFilePathEntry, 256),
+		botToken:     botToken,
+		signKey:      DeriveMediaSignKey(botToken),
+		db:           db,
+		coversDir:    filepath.Join(dataDir, "covers_cache"),
+		waveformsDir: waveformsDir,
+		audioCache:   audioCache,
+		httpClient:   &http.Client{Transport: transport, Timeout: 60 * time.Second},
+		pythonProxy:  proxy,
+		rowidCache:   make(map[int64]string, 512),
+		tgPathCache:  make(map[string]tgFilePathEntry, 256),
+		waveformSem:  make(chan struct{}, 1),
 	}, nil
 }
 
@@ -311,6 +321,34 @@ func (s *MediaServer) handleCover(w http.ResponseWriter, r *http.Request) {
 	s.pythonProxy.ServeHTTP(w, r)
 }
 
+func (s *MediaServer) handleWaveform(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	fileID, ok := s.resolveFileID(r.Context(), r)
+	if !ok {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+
+	data, err := s.getOrComputeWaveform(r.Context(), fileID)
+	if err != nil {
+		log.Printf("waveform generation failed (%s): %v", MD5Hex(fileID)[:8], err)
+		http.Error(w, "Waveform unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
+	w.Header().Set("X-Media-Cache", "go-waveform")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
 func (s *MediaServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	files, bytes, maxBytes := s.audioCache.Stats()
 	resp := map[string]any{
@@ -357,6 +395,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/stream", srv.handleStream)
 	mux.HandleFunc("/api/cover", srv.handleCover)
+	mux.HandleFunc("/api/waveform", srv.handleWaveform)
 	mux.HandleFunc("/health", srv.handleHealth)
 
 	httpServer := &http.Server{
