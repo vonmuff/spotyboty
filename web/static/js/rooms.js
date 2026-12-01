@@ -388,8 +388,169 @@ let roomReconnectTimer = null;
 let roomReconnectAttempts = 0;
 let roomTargetCode = null;
 let roomManualLeave = false;
+let userChannelJoined = false;
+let userJoinRef = null;
+let realtimeSocketConnecting = null;
+let realtimeSocketReconnectTimer = null;
+let realtimeSocketRetryMs = 2000;
+
+function clearSocketPendingReplies(reason = 'disconnected') {
+    for (const { reject, timer } of roomPendingReplies.values()) {
+        clearTimeout(timer);
+        reject(new Error(reason));
+    }
+    roomPendingReplies.clear();
+}
+
+async function joinUserChannel() {
+    if (!roomWs || roomWs.readyState !== WebSocket.OPEN || userChannelJoined) return;
+    userJoinRef = String(++roomMsgRef);
+    try {
+        await sendPhoenixPush('user:me', 'phx_join', {}, userJoinRef);
+        userChannelJoined = true;
+    } catch (e) {
+        userChannelJoined = false;
+    }
+}
+
+function handleUserChannelEvent(event, payload) {
+    if (event === 'playlist_updated') {
+        const highlightId = payload?.action === 'added' ? (payload.file_id || null) : null;
+        if (typeof refreshPlaylistSilently === 'function') {
+            refreshPlaylistSilently(highlightId, true);
+        }
+    }
+    try {
+        window.dispatchEvent(new CustomEvent('sb:user_event', {
+            detail: { event, payload: payload || {} },
+        }));
+    } catch (e) {}
+}
+
+function scheduleRealtimeReconnect() {
+    if (realtimeSocketReconnectTimer || !initData || !navigator.onLine) return;
+    const delay = realtimeSocketRetryMs;
+    realtimeSocketRetryMs = Math.min(15000, Math.round(realtimeSocketRetryMs * 1.8));
+    realtimeSocketReconnectTimer = setTimeout(() => {
+        realtimeSocketReconnectTimer = null;
+        if (document.visibilityState === 'visible' && navigator.onLine) {
+            ensureRealtimeSocket().catch(() => {});
+        }
+    }, delay);
+}
+
+async function ensureRealtimeSocket() {
+    if (!initData || typeof WebSocket === 'undefined') return null;
+    if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+        if (!userChannelJoined) joinUserChannel();
+        return roomWs;
+    }
+    if (realtimeSocketConnecting) return realtimeSocketConnecting;
+
+    realtimeSocketConnecting = (async () => {
+        const cfg = await fetchRoomConfig();
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const qs = new URLSearchParams({ vsn: '2.0.0', init_data: initData });
+        const wsUrl = `${proto}//${window.location.host}${cfg.ws_path || '/ws/rooms/websocket'}?${qs.toString()}`;
+
+        return new Promise((resolve, reject) => {
+            const ws = new WebSocket(wsUrl);
+            roomWs = ws;
+            userChannelJoined = false;
+
+            ws.onopen = () => {
+                if (roomWs !== ws) return;
+                realtimeSocketConnecting = null;
+                realtimeSocketRetryMs = 2000;
+                if (realtimeSocketReconnectTimer) {
+                    clearTimeout(realtimeSocketReconnectTimer);
+                    realtimeSocketReconnectTimer = null;
+                }
+                if (roomHeartbeatTimer) clearInterval(roomHeartbeatTimer);
+                roomHeartbeatTimer = setInterval(() => {
+                    if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+                        roomWs.send(JSON.stringify([null, String(++roomMsgRef), 'phoenix', 'heartbeat', {}]));
+                    }
+                }, 25000);
+
+                joinUserChannel();
+                if (roomTargetCode && !roomManualLeave && !roomState.connected) {
+                    joinRoomChannel(roomTargetCode).catch(() => {});
+                }
+                resolve(ws);
+            };
+
+            ws.onmessage = (ev) => {
+                let parsed;
+                try { parsed = JSON.parse(ev.data); } catch (e) { return; }
+                if (!Array.isArray(parsed) || parsed.length < 5) return;
+                const [, ref, msgTopic, event, payload] = parsed;
+
+                if (event === 'phx_reply' && ref && roomPendingReplies.has(ref)) {
+                    const pending = roomPendingReplies.get(ref);
+                    roomPendingReplies.delete(ref);
+                    clearTimeout(pending.timer);
+                    if (payload?.status === 'ok') pending.resolve(payload.response);
+                    else pending.reject(payload?.response || new Error('error'));
+                    return;
+                }
+
+                if (msgTopic === 'user:me') {
+                    handleUserChannelEvent(event, payload);
+                    return;
+                }
+
+                if (roomState.roomId && msgTopic === `room:${roomState.roomId}`) {
+                    if (event === 'presence_state') {
+                        roomState.presences = payload || {};
+                        renderRoomUI();
+                    } else if (event === 'presence_diff') {
+                        applyPresenceDiff(payload);
+                    } else if (event === 'room_state') {
+                        applyRemoteRoomState(payload, false);
+                    }
+                }
+            };
+
+            ws.onerror = () => {
+                if (roomWs !== ws) return;
+                if (roomTargetCode && (!roomReconnectAttempts || roomReconnectAttempts === 0)) {
+                    showRoomError('Сервис комнат сейчас недоступен.');
+                }
+            };
+
+            ws.onclose = () => {
+                if (roomWs !== ws) return;
+                const wasConnecting = Boolean(realtimeSocketConnecting);
+                realtimeSocketConnecting = null;
+                roomWs = null;
+                userChannelJoined = false;
+                if (roomHeartbeatTimer) {
+                    clearInterval(roomHeartbeatTimer);
+                    roomHeartbeatTimer = null;
+                }
+                stopRoomDriftLoop();
+                clearSocketPendingReplies('closed');
+
+                if (roomState.connected || (roomTargetCode && !roomManualLeave)) {
+                    roomState.connected = false;
+                    if (roomBannerMeta && roomTargetCode && !roomManualLeave) {
+                        roomBannerMeta.textContent = 'Переподключение к комнате...';
+                    }
+                    renderRoomUI();
+                }
+
+                if (wasConnecting) reject(new Error('ws_closed'));
+                scheduleRealtimeReconnect();
+            };
+        });
+    })();
+
+    return realtimeSocketConnecting;
+}
 
 function leaveRoom(isManual = true) {
+    const prevRoomId = roomState.roomId;
     if (isManual) {
         roomManualLeave = true;
         roomTargetCode = null;
@@ -399,21 +560,12 @@ function leaveRoom(isManual = true) {
         clearTimeout(roomReconnectTimer);
         roomReconnectTimer = null;
     }
-    if (roomHeartbeatTimer) {
-        clearInterval(roomHeartbeatTimer);
-        roomHeartbeatTimer = null;
-    }
     stopRoomDriftLoop();
-    for (const { reject, timer } of roomPendingReplies.values()) {
-        clearTimeout(timer);
-        reject(new Error('left'));
+
+    if (prevRoomId && roomWs && roomWs.readyState === WebSocket.OPEN) {
+        sendPhoenixPush(`room:${prevRoomId}`, 'phx_leave', {}, roomJoinRef).catch(() => {});
     }
-    roomPendingReplies.clear();
-    if (roomWs) {
-        const oldWs = roomWs;
-        roomWs = null;
-        try { oldWs.close(1000, 'leave'); } catch (e) {}
-    }
+    roomJoinRef = null;
     roomState.connected = false;
     if (isManual) {
         roomState.roomId = null;
@@ -422,6 +574,37 @@ function leaveRoom(isManual = true) {
         roomState.autoplayBlocked = false;
     }
     renderRoomUI();
+}
+
+async function joinRoomChannel(code) {
+    const topic = `room:${code}`;
+    roomJoinRef = String(++roomMsgRef);
+    roomState.roomId = code;
+    try {
+        const res = await sendPhoenixPush(topic, 'phx_join', {}, roomJoinRef);
+        roomReconnectAttempts = 0;
+        roomState.connected = true;
+        roomState.roomId = code;
+        roomState.myUserId = res?.you?.user_id ?? null;
+        await syncRoomClock(topic);
+        applyRemoteRoomState(res?.state, true);
+        startRoomDriftLoop();
+
+        // Если создатель уже слушает трек, а комната пуста — сразу расшарим его в комнату
+        if (res?.you?.is_host && !res?.state?.track && currentFileId) {
+            const cur = allTracks.find(t => t.file_id === currentFileId);
+            if (cur) {
+                roomBroadcastTrack(cur, !audio.paused);
+                if (audio.currentTime > 0.5) {
+                    roomBroadcastPlayback(!audio.paused, audio.currentTime);
+                }
+            }
+        }
+        renderRoomUI();
+    } catch (err) {
+        showRoomError('Не удалось войти в комнату.');
+        leaveRoom(true);
+    }
 }
 
 async function joinRoom(rawCode, isReconnect = false) {
@@ -440,101 +623,16 @@ async function joinRoom(rawCode, isReconnect = false) {
         leaveRoom(false);
     }
 
-    const cfg = await fetchRoomConfig();
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const qs = new URLSearchParams({ vsn: '2.0.0', init_data: initData });
-    const wsUrl = `${proto}//${window.location.host}${cfg.ws_path || '/ws/rooms/websocket'}?${qs.toString()}`;
-
-    const ws = new WebSocket(wsUrl);
-    roomWs = ws;
-    const topic = `room:${code}`;
-
-    ws.onopen = async () => {
-        if (roomWs !== ws) return;
-        roomJoinRef = String(++roomMsgRef);
-        roomHeartbeatTimer = setInterval(() => {
-            if (roomWs && roomWs.readyState === WebSocket.OPEN) {
-                roomWs.send(JSON.stringify([null, String(++roomMsgRef), 'phoenix', 'heartbeat', {}]));
-            }
-        }, 25000);
-
-        try {
-            const res = await sendPhoenixPush(topic, 'phx_join', {}, roomJoinRef);
-            roomReconnectAttempts = 0;
-            roomState.connected = true;
-            roomState.roomId = code;
-            roomState.myUserId = res?.you?.user_id ?? null;
-            await syncRoomClock(topic);
-            applyRemoteRoomState(res?.state, true);
-            startRoomDriftLoop();
-
-            // Если создатель уже слушает трек, а комната пуста — сразу расшарим его в комнату
-            if (res?.you?.is_host && !res?.state?.track && currentFileId) {
-                const cur = allTracks.find(t => t.file_id === currentFileId);
-                if (cur) {
-                    roomBroadcastTrack(cur, !audio.paused);
-                    if (audio.currentTime > 0.5) {
-                        roomBroadcastPlayback(!audio.paused, audio.currentTime);
-                    }
-                }
-            }
-            renderRoomUI();
-        } catch (err) {
-            showRoomError('Не удалось войти в комнату.');
-            leaveRoom(true);
-        }
-    };
-
-    ws.onmessage = (ev) => {
-        let parsed;
-        try { parsed = JSON.parse(ev.data); } catch (e) { return; }
-        if (!Array.isArray(parsed) || parsed.length < 5) return;
-        const [, ref, msgTopic, event, payload] = parsed;
-
-        if (event === 'phx_reply' && ref && roomPendingReplies.has(ref)) {
-            const pending = roomPendingReplies.get(ref);
-            roomPendingReplies.delete(ref);
-            clearTimeout(pending.timer);
-            if (payload?.status === 'ok') pending.resolve(payload.response);
-            else pending.reject(payload?.response || new Error('error'));
-            return;
-        }
-        if (msgTopic !== topic) return;
-        if (event === 'presence_state') {
-            roomState.presences = payload || {};
-            renderRoomUI();
-        } else if (event === 'presence_diff') {
-            applyPresenceDiff(payload);
-        } else if (event === 'room_state') {
-            applyRemoteRoomState(payload, false);
-        }
-    };
-
-    ws.onerror = () => {
-        if (roomWs !== ws) return;
-        if (!roomTargetCode || roomReconnectAttempts === 0) {
+    try {
+        const ws = await ensureRealtimeSocket();
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
             showRoomError('Сервис комнат сейчас недоступен.');
-        }
-    };
-
-    ws.onclose = () => {
-        if (roomWs !== ws) return;
-        if (!roomManualLeave && roomTargetCode && roomReconnectAttempts < 5) {
-            const target = roomTargetCode;
-            const delay = Math.min(8000, 1500 * Math.pow(2, roomReconnectAttempts));
-            roomReconnectAttempts++;
-            leaveRoom(false);
-            if (roomBannerMeta) roomBannerMeta.textContent = 'Переподключение к комнате...';
-            roomReconnectTimer = setTimeout(() => {
-                roomReconnectTimer = null;
-                if (!roomManualLeave && roomTargetCode === target && navigator.onLine) {
-                    joinRoom(target, true);
-                }
-            }, delay);
             return;
         }
-        leaveRoom(true);
-    };
+        await joinRoomChannel(code);
+    } catch (err) {
+        showRoomError('Сервис комнат сейчас недоступен.');
+    }
 }
 
 function roomBroadcastTrack(track, isPlaying) {

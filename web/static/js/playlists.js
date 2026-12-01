@@ -1024,9 +1024,6 @@ async function loadPlaylist() {
 
 let isSilentRefreshing = false;
 let lastSilentRefreshAt = 0;
-let playlistEventSource = null;
-let playlistSseRetryDelay = 3000;
-let playlistSseReconnectTimer = null;
 
 function getTracksSignature(list) {
     return (list || []).map(t => `${t.file_id}|${t.title || ''}|${t.performer || ''}`).join('\n');
@@ -1076,39 +1073,9 @@ async function refreshPlaylistSilently(highlightFileId = null, force = false) {
 }
 
 function connectPlaylistEvents() {
-    if (!initData || typeof EventSource === 'undefined') return;
-    if (playlistEventSource) {
-        try { playlistEventSource.close(); } catch (e) {}
-        playlistEventSource = null;
+    if (typeof ensureRealtimeSocket === 'function') {
+        ensureRealtimeSocket().catch(() => {});
     }
-    const url = `/api/events?init_data=${encodeURIComponent(initData)}`;
-    const es = new EventSource(url);
-    playlistEventSource = es;
-
-    es.onopen = () => {
-        playlistSseRetryDelay = 3000;
-    };
-
-    es.addEventListener('playlist_updated', (ev) => {
-        let data = {};
-        try { data = JSON.parse(ev.data || '{}'); } catch (e) {}
-        const highlightId = data.action === 'added' ? (data.file_id || null) : null;
-        refreshPlaylistSilently(highlightId, true);
-    });
-
-    es.onerror = () => {
-        if (playlistEventSource !== es) return;
-        try { es.close(); } catch (e) {}
-        playlistEventSource = null;
-        if (playlistSseReconnectTimer) clearTimeout(playlistSseReconnectTimer);
-        playlistSseReconnectTimer = setTimeout(() => {
-            playlistSseReconnectTimer = null;
-            if (document.visibilityState === 'visible') {
-                connectPlaylistEvents();
-            }
-        }, playlistSseRetryDelay);
-        playlistSseRetryDelay = Math.min(15000, playlistSseRetryDelay * 2);
-    };
 }
 
 let playlistLiveSyncStarted = false;
@@ -1120,17 +1087,21 @@ function startPlaylistLiveSync() {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
             refreshPlaylistSilently(null, false);
-            if (!playlistEventSource) connectPlaylistEvents();
+            connectPlaylistEvents();
         }
     });
     window.addEventListener('focus', () => {
         refreshPlaylistSilently(null, false);
     });
+    window.addEventListener('online', () => {
+        refreshPlaylistSilently(null, false);
+        connectPlaylistEvents();
+    });
     try {
         if (tg && typeof tg.onEvent === 'function') {
             tg.onEvent('activated', () => {
                 refreshPlaylistSilently(null, false);
-                if (!playlistEventSource) connectPlaylistEvents();
+                connectPlaylistEvents();
             });
         }
     } catch (e) {}
