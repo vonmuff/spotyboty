@@ -17,7 +17,7 @@ from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
 from mutagen.mp4 import MP4
-from bot.config import DATA_DIR, DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
+from bot.config import BOT_TOKEN, DATA_DIR, DB_PATH, WEB_STATIC_DIR, COVERS_DIR, MEDIA_SIGN_KEY, WEBAPP_URL
 from services.cache import alias_cached_cover, write_optimized_cover, optimize_existing_cover_file
 from services.downloader import measure_loudness_lufs_sync
 
@@ -45,19 +45,54 @@ _checked_covers: set[str] = set()
 _bot_username_cache: Optional[str] = None
 _playlist_event_queues: dict[int, set[asyncio.Queue]] = {}
 ROOMS_WS_UPSTREAM = os.getenv("ROOMS_WS_UPSTREAM", "http://127.0.0.1:4000/ws/rooms/websocket")
+ROOMS_NOTIFY_URL = os.getenv("ROOMS_NOTIFY_URL", "http://127.0.0.1:4000/internal/notify")
+_INTERNAL_NOTIFY_SECRET = os.getenv("ROOMS_INTERNAL_SECRET") or hashlib.sha256(
+    f"rooms-internal:{BOT_TOKEN or ''}".encode("utf-8")
+).hexdigest()
 
 
-def notify_user_playlist_updated(user_id: int, action: str = "updated", file_id: str = "") -> None:
-    """Мгновенно уведомляет открытые Mini App вкладки пользователя об изменении плейлиста (SSE)."""
+async def _push_elixir_user_event(user_id: int, event: str, payload: dict) -> None:
+    """Отправляет событие пользователя в Elixir UserChannel (POST /internal/notify)."""
+    try:
+        session = _get_http_session()
+        async with session.post(
+            ROOMS_NOTIFY_URL,
+            json={"user_id": int(user_id), "event": event, "payload": payload},
+            headers={"X-Internal-Secret": _INTERNAL_NOTIFY_SECRET},
+            timeout=2.0,
+        ) as resp:
+            if resp.status >= 400:
+                logger.debug("Elixir notify returned %s for user=%s event=%s", resp.status, user_id, event)
+    except Exception as e:
+        logger.debug("Elixir notify failed for user=%s event=%s: %s", user_id, event, e)
+
+
+def notify_user_event(user_id: int, event: str, payload: Optional[dict] = None) -> None:
+    """
+    Универсальная отправка real-time события пользователю (playlist_updated, download_progress и т.д.).
+    Основной транспорт — Elixir Phoenix UserChannel; локальные SSE-очереди сохраняются как fallback.
+    """
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_push_elixir_user_event(user_id, event, body))
+    except RuntimeError:
+        pass
+
     queues = _playlist_event_queues.get(user_id)
     if not queues:
         return
-    payload = json.dumps({"type": "playlist_updated", "action": action, "file_id": file_id}, ensure_ascii=False)
+    raw = json.dumps({"type": event, **body}, ensure_ascii=False)
     for q in list(queues):
         try:
-            q.put_nowait(payload)
+            q.put_nowait(raw)
         except asyncio.QueueFull:
             pass
+
+
+def notify_user_playlist_updated(user_id: int, action: str = "updated", file_id: str = "") -> None:
+    """Мгновенно уведомляет открытые вкладки пользователя об изменении плейлиста."""
+    notify_user_event(user_id, "playlist_updated", {"action": action, "file_id": file_id})
 
 
 def _get_http_session() -> ClientSession:
