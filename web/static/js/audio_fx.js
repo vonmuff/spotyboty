@@ -28,6 +28,7 @@ let audioFxSource = null;
 let audioFxPreGain = null;
 let audioFxFilters = [];
 let audioFxLimiter = null;
+let audioFxFadeGain = null;
 let audioFxActiveTrackLufs = null;
 const loudnessFetchedIds = new Set();
 
@@ -227,6 +228,9 @@ function initAudioFxGraph() {
         audioFxLimiter.attack.value = 0.003;
         audioFxLimiter.release.value = 0.12;
 
+        audioFxFadeGain = audioFxCtx.createGain();
+        audioFxFadeGain.gain.value = 1.0;
+
         let node = audioFxSource;
         node.connect(audioFxPreGain);
         node = audioFxPreGain;
@@ -235,11 +239,25 @@ function initAudioFxGraph() {
             node = f;
         }
         node.connect(audioFxLimiter);
-        audioFxLimiter.connect(audioFxCtx.destination);
+        audioFxLimiter.connect(audioFxFadeGain);
+        audioFxFadeGain.connect(audioFxCtx.destination);
         return true;
     } catch (e) {
         audioFxCtx = null;
         return false;
+    }
+}
+
+function setAudioFxFadeGain(mult) {
+    if (!audioFxCtx || !audioFxFadeGain) return false;
+    const clamped = Math.max(0, Math.min(1, Number(mult) || 0));
+    try {
+        audioFxFadeGain.gain.cancelScheduledValues(audioFxCtx.currentTime);
+        audioFxFadeGain.gain.setValueAtTime(clamped, audioFxCtx.currentTime);
+        return true;
+    } catch (e) {
+        audioFxFadeGain.gain.value = clamped;
+        return true;
     }
 }
 

@@ -1,35 +1,58 @@
 // ===== Audio Fade & Sleep Timer =====
 let audioFadeRafId = null;
+let isAudioFadingOut = false;
+let currentFadeLevel = 1; // 0..1 perceptual fade multiplier
 let sleepMode = 'off'; // 'off' | '15' | '30' | '60' | 'track'
 let sleepEndAt = 0;
 let sleepIntervalId = null;
 let sleepFadeStarted = false;
+
+function applyEffectiveAudioLevel(fadeMult, targetVol) {
+    const mult = Math.max(0, Math.min(1, Number(fadeMult) || 0));
+    const vol = Math.max(0, Math.min(1, Number(targetVol) || 0));
+    currentFadeLevel = mult;
+    if (typeof setAudioFxFadeGain === 'function' && setAudioFxFadeGain(mult)) {
+        try { audio.volume = vol; } catch (e) {}
+    } else {
+        try { audio.volume = vol * mult; } catch (e) {}
+    }
+}
 
 function cancelAudioFade() {
     if (audioFadeRafId !== null) {
         cancelAnimationFrame(audioFadeRafId);
         audioFadeRafId = null;
     }
+    isAudioFadingOut = false;
 }
 
 function fadeAudioVolume(fromVol, toVol, durationMs, onDone) {
     cancelAudioFade();
-    const start = performance.now();
-    try {
-        audio.volume = fromVol;
-    } catch (e) {
+    const targetVol = Math.max(0.0001, getTargetVolume());
+    const fromMult = Math.max(0, Math.min(1, fromVol / targetVol));
+    const toMult = Math.max(0, Math.min(1, toVol / targetVol));
+
+    if (!durationMs || durationMs <= 0) {
+        applyEffectiveAudioLevel(toMult, getTargetVolume());
         if (onDone) onDone();
         return;
     }
+
+    const start = performance.now();
+    const fadingIn = toMult >= fromMult;
+    applyEffectiveAudioLevel(fromMult, getTargetVolume());
+
     function step(now) {
         const p = Math.min(1, (now - start) / durationMs);
-        try {
-            audio.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * p));
-        } catch (e) {}
+        // Логарифмически-близкая кривая: слух воспринимает громкость в дБ, а не линейно
+        const eased = fadingIn ? Math.pow(p, 2.2) : (1 - Math.pow(1 - p, 2.2));
+        const curMult = fromMult + (toMult - fromMult) * eased;
+        applyEffectiveAudioLevel(curMult, getTargetVolume());
         if (p < 1) {
             audioFadeRafId = requestAnimationFrame(step);
         } else {
             audioFadeRafId = null;
+            applyEffectiveAudioLevel(toMult, getTargetVolume());
             if (onDone) onDone();
         }
     }
@@ -66,7 +89,7 @@ function setUserVolume(vol, save = true) {
         userSettings.volume = 0;
     }
     cancelAudioFade();
-    try { audio.volume = clamped; } catch (e) {}
+    applyEffectiveAudioLevel(1, clamped);
     applyVolumeUI(clamped);
     if (save) saveUserSettings();
 }
@@ -94,24 +117,31 @@ if (volumeMuteBtn) {
 }
 
 function playWithFade() {
+    const wasFadingOut = isAudioFadingOut;
+    const resumeFrom = wasFadingOut ? currentFadeLevel : 0;
     cancelAudioFade();
     if (typeof ensureAudioFxReady === 'function') ensureAudioFxReady();
     audio.playbackRate = Number(userSettings.playbackRate) || 1;
     const targetVol = getTargetVolume();
-    if (!userSettings.audioFade || targetVol <= 0.05) {
-        try { audio.volume = targetVol; } catch (e) {}
+    if (!userSettings.audioFade || targetVol <= 0.02) {
+        applyEffectiveAudioLevel(1, targetVol);
         audio.play().catch(() => {});
         return;
     }
-    const startVol = Math.min(0.05, targetVol);
-    try { audio.volume = startVol; } catch (e) {}
+    const startVol = targetVol * resumeFrom;
+    applyEffectiveAudioLevel(resumeFrom, targetVol);
+    if (typeof updatePlayButtons === 'function') updatePlayButtons(true);
+    if (wasFadingOut && !audio.paused) {
+        fadeAudioVolume(startVol, targetVol, 420);
+        return;
+    }
     const p = audio.play();
     if (p && typeof p.then === 'function') {
-        p.then(() => fadeAudioVolume(startVol, targetVol, 240)).catch(() => {
-            try { audio.volume = targetVol; } catch (e) {}
+        p.then(() => fadeAudioVolume(startVol, targetVol, 480)).catch(() => {
+            applyEffectiveAudioLevel(1, targetVol);
         });
     } else {
-        fadeAudioVolume(startVol, targetVol, 240);
+        fadeAudioVolume(startVol, targetVol, 480);
     }
 }
 
@@ -120,13 +150,16 @@ function pauseWithFade() {
     const targetVol = getTargetVolume();
     if (!userSettings.audioFade || audio.paused) {
         audio.pause();
-        try { audio.volume = targetVol; } catch (e) {}
+        applyEffectiveAudioLevel(1, targetVol);
         return;
     }
-    const startVol = typeof audio.volume === 'number' ? audio.volume : targetVol;
-    fadeAudioVolume(startVol, 0, 220, () => {
+    isAudioFadingOut = true;
+    if (typeof updatePlayButtons === 'function') updatePlayButtons(false);
+    const startVol = targetVol * currentFadeLevel;
+    fadeAudioVolume(startVol, 0, 400, () => {
+        isAudioFadingOut = false;
         audio.pause();
-        try { audio.volume = targetVol; } catch (e) {}
+        applyEffectiveAudioLevel(1, targetVol);
     });
 }
 

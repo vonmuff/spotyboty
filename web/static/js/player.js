@@ -93,7 +93,7 @@ function playTrackById(fileId, shouldScroll = false) {
     cancelAudioFade();
     isSwitchingTrack = true;
     try { audio.pause(); } catch (e) {}
-    try { audio.volume = 0; } catch (e) {}
+    applyEffectiveAudioLevel(userSettings.audioFade ? 0 : 1, getTargetVolume());
 
     updatePlayButtons(true);
     syncActiveTrackInDOM();
@@ -120,17 +120,25 @@ function playTrackById(fileId, shouldScroll = false) {
         if (playPromise && typeof playPromise.then === 'function') {
             playPromise.then(() => {
                 if (switchSeq !== audioSwitchSeq) return;
-                fadeAudioVolume(0, targetVol, userSettings.audioFade ? 120 : 35);
+                if (userSettings.audioFade) {
+                    fadeAudioVolume(0, targetVol, 380);
+                } else {
+                    applyEffectiveAudioLevel(1, targetVol);
+                }
                 if (!isOfflineMode) scheduleNextTrackPrefetch();
             }).catch((err) => {
                 if (switchSeq !== audioSwitchSeq) return;
                 if (err && err.name === 'AbortError') return;
                 isSwitchingTrack = false;
-                try { audio.volume = targetVol; } catch (e) {}
+                applyEffectiveAudioLevel(1, targetVol);
                 updatePlayButtons(false);
             });
         } else {
-            fadeAudioVolume(0, targetVol, 35);
+            if (userSettings.audioFade) {
+                fadeAudioVolume(0, targetVol, 380);
+            } else {
+                applyEffectiveAudioLevel(1, targetVol);
+            }
             if (!isOfflineMode) scheduleNextTrackPrefetch();
         }
     };
@@ -206,7 +214,7 @@ function togglePlayPause() {
         audioSwitchSeq++;
     }
     isSwitchingTrack = false;
-    if (audio.paused) {
+    if (audio.paused || isAudioFadingOut) {
         playWithFade();
         if (typeof roomBroadcastPlayback === 'function' && !isApplyingRoomState) {
             roomBroadcastPlayback(true, audio.currentTime || 0);
@@ -263,10 +271,10 @@ if ('mediaSession' in navigator) {
         if (!currentFileId && filteredTracks.length > 0) {
             playTrackById(filteredTracks[0].file_id);
         } else {
-            audio.play().catch(() => {});
+            playWithFade();
         }
     });
-    setHandler('pause', () => audio.pause());
+    setHandler('pause', () => pauseWithFade());
     setHandler('previoustrack', playPrevTrack);
     setHandler('nexttrack', playNextTrack);
     setHandler('seekto', (details) => {
