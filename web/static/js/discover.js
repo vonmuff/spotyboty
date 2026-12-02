@@ -7,14 +7,71 @@ const discoverInput = document.getElementById('discoverInput');
 const discoverClearBtn = document.getElementById('discoverClearBtn');
 const discoverTargetHint = document.getElementById('discoverTargetHint');
 const discoverResults = document.getElementById('discoverResults');
+const downloadBanner = document.getElementById('downloadBanner');
+const downloadBannerFill = document.getElementById('downloadBannerFill');
+const downloadBannerPct = document.getElementById('downloadBannerPct');
 
 let isDiscoverOpen = false;
 let discoverDebounceTimer = null;
 let discoverSearchSeq = 0;
 let discoverItems = [];
-// url -> { jobId, status: 'queued'|'running'|'done'|'error', text, fileId }
+// url -> { jobId, status: 'queued'|'running'|'done'|'error', stage, text, fileId, title, performer }
 const discoverJobStates = new Map();
 let discoverPollTimer = null;
+let downloadBannerHideTimer = null;
+
+function getDownloadStageProgress(stage, status) {
+    if (status === 'done' || status === 'error') return 100;
+    if (stage === 'uploading') return 85;
+    if (stage === 'downloading') return 60;
+    if (stage === 'searching') return 30;
+    return 15;
+}
+
+function renderDownloadBanner(completedEntry = null) {
+    if (!downloadBanner) return;
+
+    const activeEntries = [];
+    for (const st of discoverJobStates.values()) {
+        if (st.status === 'queued' || st.status === 'running') {
+            activeEntries.push(st);
+        }
+    }
+
+    if (activeEntries.length > 0) {
+        if (downloadBannerHideTimer) {
+            clearTimeout(downloadBannerHideTimer);
+            downloadBannerHideTimer = null;
+        }
+        const avgPct = Math.round(
+            activeEntries.reduce((sum, st) => sum + getDownloadStageProgress(st.stage, st.status), 0) / activeEntries.length
+        );
+        downloadBanner.classList.add('visible');
+        downloadBanner.classList.remove('is-done', 'is-error');
+        if (downloadBannerFill) downloadBannerFill.style.width = `${avgPct}%`;
+        if (downloadBannerPct) downloadBannerPct.textContent = `${avgPct}%`;
+        return;
+    }
+
+    if (completedEntry && !isDiscoverOpen) {
+        if (downloadBannerHideTimer) clearTimeout(downloadBannerHideTimer);
+        const isErr = completedEntry.status === 'error';
+        downloadBanner.classList.add('visible');
+        downloadBanner.classList.toggle('is-done', !isErr);
+        downloadBanner.classList.toggle('is-error', isErr);
+        if (downloadBannerFill) downloadBannerFill.style.width = '100%';
+        if (downloadBannerPct) downloadBannerPct.textContent = isErr ? '!' : '100%';
+        downloadBannerHideTimer = setTimeout(() => {
+            downloadBannerHideTimer = null;
+            downloadBanner.classList.remove('visible', 'is-done', 'is-error');
+        }, isErr ? 2200 : 1200);
+        return;
+    }
+
+    if (!downloadBannerHideTimer) {
+        downloadBanner.classList.remove('visible', 'is-done', 'is-error');
+    }
+}
 
 function updateDiscoverTargetHint() {
     if (!discoverTargetHint) return;
@@ -72,6 +129,7 @@ function closeDiscoverModal() {
     }
     if (discoverInput) discoverInput.blur();
     resetDiscoverSearchState();
+    renderDownloadBanner();
     if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
 }
 
@@ -181,18 +239,24 @@ function scheduleDiscoverStatusPoll() {
                 });
                 if (!res.ok) continue;
                 const data = await res.json();
+                const prev = discoverJobStates.get(url) || {};
                 if (data.status === 'done') {
-                    discoverJobStates.set(url, { jobId, status: 'done', text: 'Готово', fileId: data.file_id });
+                    const entry = { ...prev, jobId, status: 'done', stage: 'done', text: 'Готово', fileId: data.file_id };
+                    discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
+                    renderDownloadBanner(entry);
                     if (typeof refreshPlaylistSilently === 'function') {
                         refreshPlaylistSilently(data.file_id || null, true);
                     }
                 } else if (data.status === 'error') {
-                    discoverJobStates.set(url, { jobId, status: 'error', text: data.error || 'Ошибка' });
+                    const entry = { ...prev, jobId, status: 'error', stage: 'error', text: data.error || 'Ошибка' };
+                    discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
+                    renderDownloadBanner(entry);
                 } else if (data.text) {
-                    discoverJobStates.set(url, { jobId, status: 'running', text: data.text });
+                    discoverJobStates.set(url, { ...prev, jobId, status: 'running', stage: data.stage || prev.stage, text: data.text });
                     updateDiscoverCardByUrl(url);
+                    renderDownloadBanner();
                 }
             } catch (e) {}
         }
@@ -219,9 +283,13 @@ async function handleDiscoverAction(item) {
     discoverJobStates.set(item.url, {
         jobId: null,
         status: 'running',
+        stage: 'queued',
         text: item.cached ? '⚡️ Добавляю...' : '⏳ В очереди...',
+        title: item.title,
+        performer: item.performer,
     });
     updateDiscoverCardByUrl(item.url);
+    renderDownloadBanner();
 
     const activePl = typeof getActiveCustomPlaylist === 'function' ? getActiveCustomPlaylist() : null;
 
@@ -245,27 +313,34 @@ async function handleDiscoverAction(item) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            discoverJobStates.set(item.url, { jobId: null, status: 'error', text: data.error || 'Ошибка' });
+            const entry = { jobId: null, status: 'error', stage: 'error', text: data.error || 'Ошибка', title: item.title, performer: item.performer };
+            discoverJobStates.set(item.url, entry);
             updateDiscoverCardByUrl(item.url);
+            renderDownloadBanner(entry);
             return;
         }
         if (data.status === 'done') {
             item.in_playlist = true;
             item.file_id = data.file_id;
-            discoverJobStates.set(item.url, { jobId: null, status: 'done', text: 'Готово', fileId: data.file_id });
+            const entry = { jobId: null, status: 'done', stage: 'done', text: 'Готово', fileId: data.file_id, title: item.title, performer: item.performer };
+            discoverJobStates.set(item.url, entry);
             updateDiscoverCardByUrl(item.url);
+            renderDownloadBanner(entry);
             haptic('medium');
             if (typeof refreshPlaylistSilently === 'function') {
                 refreshPlaylistSilently(data.file_id || null, true);
             }
         } else if (data.job_id) {
-            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', text: '⏳ В очереди...' });
+            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', stage: 'queued', text: '⏳ В очереди...', title: item.title, performer: item.performer });
             updateDiscoverCardByUrl(item.url);
+            renderDownloadBanner();
             scheduleDiscoverStatusPoll();
         }
     } catch (e) {
-        discoverJobStates.set(item.url, { jobId: null, status: 'error', text: 'Ошибка сети' });
+        const entry = { jobId: null, status: 'error', stage: 'error', text: 'Ошибка сети', title: item.title, performer: item.performer };
+        discoverJobStates.set(item.url, entry);
         updateDiscoverCardByUrl(item.url);
+        renderDownloadBanner(entry);
     }
 }
 
@@ -319,34 +394,48 @@ window.addEventListener('sb:user_event', (ev) => {
     const url = payload.url;
     if (!url) return;
 
+    const prev = discoverJobStates.get(url) || {};
     if (event === 'download_progress') {
         discoverJobStates.set(url, {
-            jobId: payload.job_id || null,
+            ...prev,
+            jobId: payload.job_id || prev.jobId || null,
             status: 'running',
+            stage: payload.stage || prev.stage || 'downloading',
             text: payload.text || '⬇️ Качаю...',
         });
         updateDiscoverCardByUrl(url);
+        renderDownloadBanner();
     } else if (event === 'download_done') {
-        discoverJobStates.set(url, {
-            jobId: payload.job_id || null,
+        const entry = {
+            ...prev,
+            jobId: payload.job_id || prev.jobId || null,
             status: 'done',
+            stage: 'done',
             text: 'Готово',
             fileId: payload.file_id || null,
-        });
+            title: payload.title || prev.title,
+            performer: payload.performer || prev.performer,
+        };
+        discoverJobStates.set(url, entry);
         const item = discoverItems.find((x) => x.url === url);
         if (item) {
             item.in_playlist = true;
             item.file_id = payload.file_id || item.file_id;
         }
         updateDiscoverCardByUrl(url);
+        renderDownloadBanner(entry);
         haptic('medium');
     } else if (event === 'download_error') {
-        discoverJobStates.set(url, {
-            jobId: payload.job_id || null,
+        const entry = {
+            ...prev,
+            jobId: payload.job_id || prev.jobId || null,
             status: 'error',
+            stage: 'error',
             text: payload.error || 'Ошибка',
-        });
+        };
+        discoverJobStates.set(url, entry);
         updateDiscoverCardByUrl(url);
+        renderDownloadBanner(entry);
     }
 });
 

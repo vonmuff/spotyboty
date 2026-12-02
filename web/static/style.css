@@ -3585,3 +3585,53 @@ body.reduced-motion .discover-card-enter {
     background: rgba(239, 68, 68, 0.18);
     color: #f87171;
 }
+
+/* ===== Main-Screen Minimal Download Progress Bar ===== */
+.download-banner {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 10px;
+    padding: 0;
+}
+
+.download-banner.visible {
+    display: flex;
+}
+
+.download-banner-bar {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--surface-chip);
+    overflow: hidden;
+}
+
+.download-banner-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.download-banner.is-error .download-banner-fill {
+    background: #f87171;
+}
+
+.download-banner-pct {
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    min-width: 32px;
+    text-align: right;
+}
+
+.download-banner.is-done .download-banner-pct {
+    color: var(--accent);
+}
+
+.download-banner.is-error .download-banner-pct {
+    color: #f87171;
+}
