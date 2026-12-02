@@ -101,6 +101,22 @@ async def cmd_stats(message: types.Message):
     )
 
 
+@router.message(Command("backup"))
+async def cmd_backup(message: types.Message):
+    """Ручной запуск WAL-безопасного бэкапа SQLite с отправкой архива в чат."""
+    if message.from_user.id != ADMIN_ID:
+        return
+
+    from services.backup import run_and_send_backup
+
+    status_msg = await message.answer("💾 Делаю бэкап базы данных...")
+    try:
+        await run_and_send_backup(message.bot, chat_id=message.chat.id, silent=False)
+        await status_msg.delete()
+    except Exception as e:
+        await status_msg.edit_text(f"❌ Ошибка бэкапа: <code>{e}</code>", parse_mode="HTML")
+
+
 @router.message(Command("delcache"))
 async def cmd_delcache(message: types.Message):
     """Удаление битого трека из кэша: Reply на аудио или /delcache <ссылка>."""
