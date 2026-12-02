@@ -4,8 +4,7 @@ defmodule RoomsElixirWeb.Endpoint do
   socket "/ws/rooms", RoomsElixirWeb.UserSocket,
     websocket: [
       timeout: 45_000,
-      check_origin: false,
-      connect_info: [:cookies]
+      check_origin: false
     ],
     longpoll: false
 

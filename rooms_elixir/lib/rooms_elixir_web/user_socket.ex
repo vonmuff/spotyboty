@@ -5,11 +5,11 @@ defmodule RoomsElixirWeb.UserSocket do
   channel "user:*", RoomsElixirWeb.UserChannel
 
   @impl true
-  def connect(params, socket, connect_info) do
+  def connect(params, socket, _connect_info) do
     bot_token = Application.get_env(:rooms_elixir, :bot_token, "")
     allow_dev = Application.get_env(:rooms_elixir, :allow_dev_auth, false)
     init_data = Map.get(params, "init_data", "")
-    pwa_cookie = connect_info |> Map.get(:cookies, %{}) |> Map.get("sb_session")
+    pwa_token = Map.get(params, "pwa_token", "")
 
     auth_result =
       case RoomsElixir.TelegramAuth.verify(init_data, bot_token) do
@@ -17,7 +17,7 @@ defmodule RoomsElixirWeb.UserSocket do
           {:ok, user}
 
         {:error, _} ->
-          RoomsElixir.TelegramAuth.verify_pwa_session(pwa_cookie, bot_token)
+          RoomsElixir.TelegramAuth.verify_pwa_session(pwa_token, bot_token)
       end
 
     case auth_result do

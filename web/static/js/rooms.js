@@ -94,13 +94,13 @@ function closeRoomModal() {
 async function fetchRoomConfig() {
     if (roomConfigCache) return roomConfigCache;
     try {
-        const res = await fetch('/api/room_config', { headers: authHeaders() });
+        const res = await fetch('/api/room_config', { headers: authHeaders(), credentials: 'same-origin' });
         if (res.ok) {
             roomConfigCache = await res.json();
             return roomConfigCache;
         }
     } catch (e) {}
-    return { bot_username: '', ws_path: '/ws/rooms/websocket' };
+    return { bot_username: '', ws_path: '/ws/rooms/websocket', ws_token: '' };
 }
 
 function generateRoomCode() {
@@ -452,6 +452,7 @@ async function ensureRealtimeSocket() {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const qs = new URLSearchParams({ vsn: '2.0.0' });
         if (initData) qs.set('init_data', initData);
+        else if (cfg.ws_token) qs.set('pwa_token', cfg.ws_token);
         const wsUrl = `${proto}//${window.location.host}${cfg.ws_path || '/ws/rooms/websocket'}?${qs.toString()}`;
 
         return new Promise((resolve, reject) => {
