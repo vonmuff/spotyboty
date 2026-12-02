@@ -27,9 +27,22 @@ function updateDiscoverTargetHint() {
     }
 }
 
+function resetDiscoverSearchState() {
+    if (discoverDebounceTimer) {
+        clearTimeout(discoverDebounceTimer);
+        discoverDebounceTimer = null;
+    }
+    discoverSearchSeq++;
+    discoverItems = [];
+    if (discoverInput) discoverInput.value = '';
+    if (discoverClearBtn) discoverClearBtn.style.display = 'none';
+    renderDiscoverResults();
+}
+
 function openDiscoverModal() {
     if (!discoverBackdrop || isDiscoverOpen) return;
     isDiscoverOpen = true;
+    resetDiscoverSearchState();
     updateDiscoverTargetHint();
     if (discoverSheet) {
         discoverSheet.style.transform = '';
@@ -58,6 +71,7 @@ function closeDiscoverModal() {
         document.body.classList.remove('settings-open');
     }
     if (discoverInput) discoverInput.blur();
+    resetDiscoverSearchState();
     if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
 }
 
