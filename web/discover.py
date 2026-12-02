@@ -20,9 +20,11 @@ from services.cache import (
     get_cookies_path,
 )
 from services.downloader import (
+    _parse_ytm_duration,
     download_cover_bytes,
     download_direct_url_sync,
     download_track_fast_sync,
+    get_ytmusic_client,
     inspect_direct_url_sync,
     measure_loudness_lufs_sync,
     save_cover_to_cache,
@@ -249,6 +251,36 @@ async def _run_discover_download_job(
             _active_user_urls.pop((user_id, url), None)
 
 
+def _search_ytmusic_songs_sync(query: str, limit: int = 10) -> list[dict]:
+    """Резервный поиск песен на YouTube Music, если Spotify API недоступен или вернул пусто."""
+    ytm = get_ytmusic_client()
+    items = ytm.search(query, filter="songs", limit=limit) or []
+    out = []
+    for item in items:
+        vid = item.get("videoId")
+        if not vid:
+            continue
+        title = (item.get("title") or "Без названия").strip()
+        artists = ", ".join(a.get("name", "").strip() for a in (item.get("artists") or []) if a.get("name"))
+        dur_sec = int(item.get("duration_seconds") or _parse_ytm_duration(item.get("duration")) or 0)
+        thumbs = item.get("thumbnails") or []
+        thumb_url = thumbs[-1].get("url", "") if thumbs else ""
+        out.append({
+            "id": vid,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "source": "youtube",
+            "title": title,
+            "performer": artists or "YouTube Music",
+            "duration_sec": dur_sec,
+            "duration": _format_duration(dur_sec) if dur_sec else (item.get("duration") or ""),
+            "cover_url": thumb_url,
+            "thumb_url": thumb_url,
+            "isrc": None,
+            "album": ((item.get("album") or {}).get("name") or None) if isinstance(item.get("album"), dict) else None,
+        })
+    return out
+
+
 @discover_routes.get("/api/discover/search")
 async def discover_search(request: web.Request):
     from web.server import _get_authenticated_user_id
@@ -301,11 +333,13 @@ async def discover_search(request: web.Request):
                 "album": meta.get("album"),
             })
     else:
+        sp_results = []
         try:
-            sp_results = await asyncio.to_thread(search_spotify_sync, clean_q, 12, 0)
+            # Spotify Dev Mode ограничивает limit максимум до 10
+            sp_results = await asyncio.to_thread(search_spotify_sync, clean_q, 10, 0)
         except Exception as e:
             logger.warning("Discover Spotify search failed for %r: %s", clean_q, e)
-            sp_results = []
+
         for item in sp_results:
             raw_items.append({
                 "id": item["id"],
@@ -320,6 +354,12 @@ async def discover_search(request: web.Request):
                 "isrc": item.get("isrc"),
                 "album": item.get("album"),
             })
+
+        if not raw_items:
+            try:
+                raw_items = await asyncio.to_thread(_search_ytmusic_songs_sync, clean_q, 10)
+            except Exception as e:
+                logger.warning("Discover YTMusic fallback search failed for %r: %s", clean_q, e)
 
     # Проверяем, какие треки уже в общем кэше и какие уже в плейлисте пользователя
     results = []
