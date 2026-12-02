@@ -433,23 +433,31 @@ function applyAudioFxForTrack(track) {
         !(typeof isOfflineMode !== 'undefined' && isOfflineMode)
     ) {
         const targetId = track.file_id;
-        loudnessFetchedIds.add(targetId);
-        setTimeout(() => {
+        const fetchLufs = (attempt) => {
+            if (currentFileId !== targetId || !userSettings.loudnessNorm) return;
             fetch(`/api/track/loudness?file_id=${encodeURIComponent(targetId)}`, {
                 headers: authHeaders(),
+                credentials: 'same-origin',
             })
                 .then((res) => (res.ok ? res.json() : null))
                 .then((data) => {
-                    if (!data || typeof data.loudness_lufs !== 'number') return;
-                    const t = allTracks.find((x) => x.file_id === targetId);
-                    if (t) t.loudness_lufs = data.loudness_lufs;
-                    if (currentFileId === targetId) {
-                        audioFxActiveTrackLufs = data.loudness_lufs;
-                        applyAudioFxParams();
+                    if (data && typeof data.loudness_lufs === 'number' && Number.isFinite(data.loudness_lufs)) {
+                        loudnessFetchedIds.add(targetId);
+                        const t = allTracks.find((x) => x.file_id === targetId);
+                        if (t) t.loudness_lufs = data.loudness_lufs;
+                        if (currentFileId === targetId) {
+                            audioFxActiveTrackLufs = data.loudness_lufs;
+                            ensureAudioFxReady();
+                            applyAudioFxParams();
+                        }
+                    } else if (attempt === 1) {
+                        // Если трек только начал стримиться и ещё не успел лечь в audio_cache — повторяем через 2.5с
+                        setTimeout(() => fetchLufs(2), 2500);
                     }
                 })
                 .catch(() => {});
-        }, 900);
+        };
+        setTimeout(() => fetchLufs(1), 600);
     }
 }
 
@@ -630,6 +638,10 @@ if (audio) {
     audio.addEventListener('play', () => {
         if (userSettings.eqEnabled || userSettings.loudnessNorm || userSettings.coverBeat) {
             ensureAudioFxReady();
+            if (userSettings.loudnessNorm && audioFxActiveTrackLufs === null && currentFileId) {
+                const curTrack = allTracks.find((t) => t.file_id === currentFileId);
+                if (curTrack) applyAudioFxForTrack(curTrack);
+            }
         } else if (audioFxCtx && audioFxCtx.state === 'suspended') {
             audioFxCtx.resume().catch(() => {});
         }

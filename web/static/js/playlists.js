@@ -88,6 +88,8 @@ function restoreLastTrackIfEnabled() {
     setMarqueeText(fpTitle, titleText);
     setMarqueeText(fpArtist, artistText);
     crossfadeFullPlayerCover(track.cover_url, true);
+    if (typeof loadWaveformForTrack === 'function') loadWaveformForTrack(track);
+    if (typeof applyAudioFxForTrack === 'function') applyAudioFxForTrack(track);
 
     pendingResumeTime = typeof saved.time === 'number' && saved.time > 0 ? saved.time : null;
     audio.src = track.stream_url;
