@@ -94,9 +94,10 @@ function renderDiscoverResults() {
     }
 
     discoverResults.innerHTML = '';
-    discoverItems.forEach((item) => {
+    discoverItems.forEach((item, idx) => {
         const card = document.createElement('div');
-        card.className = 'discover-card';
+        card.className = 'discover-card discover-card-enter';
+        card.style.animationDelay = `${Math.min(idx, 8) * 28}ms`;
         card.dataset.url = item.url;
 
         const img = document.createElement('img');
@@ -379,4 +380,145 @@ if (discoverClearBtn) {
 
 if (typeof bindMouseSheetDrag === 'function' && discoverSheet) {
     bindMouseSheetDrag(discoverSheet, () => isDiscoverOpen, closeDiscoverModal);
+}
+
+// 60fps touch swipe-down gesture to close discover sheet (mobile)
+let dcSwipeStartY = 0;
+let dcSwipeStartTime = 0;
+let dcSwipeDeltaY = 0;
+let dcSwipeActive = false;
+let dcSwipeDragging = false;
+let dcSwipeRafId = null;
+
+function renderDiscoverSwipeFrame() {
+    dcSwipeRafId = null;
+    if (!dcSwipeDragging || !discoverSheet) return;
+    discoverSheet.style.transform = `translate3d(0, ${Math.max(0, dcSwipeDeltaY)}px, 0)`;
+}
+
+if (discoverSheet) {
+    discoverSheet.addEventListener('touchstart', (e) => {
+        if (!isDiscoverOpen || e.touches.length !== 1) return;
+        const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
+        const listTop = discoverResults ? discoverResults.scrollTop : 0;
+        if (!onHeaderOrHandle && listTop > 0) return;
+        dcSwipeStartY = e.touches[0].clientY;
+        dcSwipeStartTime = Date.now();
+        dcSwipeDeltaY = 0;
+        dcSwipeActive = true;
+        dcSwipeDragging = false;
+    }, { passive: true });
+
+    discoverSheet.addEventListener('touchmove', (e) => {
+        if (!dcSwipeActive) return;
+        const dy = e.touches[0].clientY - dcSwipeStartY;
+        if (!dcSwipeDragging) {
+            if (dy < 8) {
+                if (dy < -8) dcSwipeActive = false;
+                return;
+            }
+            const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
+            const listTop = discoverResults ? discoverResults.scrollTop : 0;
+            if (!onHeaderOrHandle && listTop > 0) {
+                dcSwipeActive = false;
+                return;
+            }
+            dcSwipeDragging = true;
+            discoverSheet.classList.add('dragging');
+        }
+        if (e.cancelable) e.preventDefault();
+        dcSwipeDeltaY = Math.max(0, dy);
+        if (dcSwipeRafId === null) {
+            dcSwipeRafId = requestAnimationFrame(renderDiscoverSwipeFrame);
+        }
+    }, { passive: false });
+
+    const endDiscoverSwipe = () => {
+        if (!dcSwipeActive) return;
+        dcSwipeActive = false;
+        if (dcSwipeRafId !== null) {
+            cancelAnimationFrame(dcSwipeRafId);
+            dcSwipeRafId = null;
+        }
+        if (!dcSwipeDragging) return;
+        dcSwipeDragging = false;
+        discoverSheet.classList.remove('dragging');
+        const elapsed = Math.max(1, Date.now() - dcSwipeStartTime);
+        const vy = dcSwipeDeltaY / elapsed;
+        if (dcSwipeDeltaY > 85 || vy > 0.5) {
+            haptic('light');
+            closeDiscoverModal();
+        } else {
+            discoverSheet.style.transform = '';
+        }
+    };
+
+    discoverSheet.addEventListener('touchend', endDiscoverSwipe);
+    discoverSheet.addEventListener('touchcancel', endDiscoverSwipe);
+}
+
+// Two-finger touchpad / mouse wheel vertical gesture on PC to close discover sheet
+let discoverWheelAccumY = 0;
+let discoverWheelResetTimer = null;
+let discoverLastScrollAt = 0;
+
+if (discoverResults) {
+    discoverResults.addEventListener('scroll', () => {
+        discoverLastScrollAt = Date.now();
+        discoverWheelAccumY = 0;
+    }, { passive: true });
+}
+
+if (discoverBackdrop) {
+    discoverBackdrop.addEventListener('wheel', (e) => {
+        if (!isDiscoverOpen || e.ctrlKey) return;
+        const insideSheet = Boolean(e.target.closest('#discoverSheet'));
+        if (!insideSheet && e.cancelable) e.preventDefault();
+
+        const absX = Math.abs(e.deltaX);
+        const absY = Math.abs(e.deltaY);
+        if (absY < 4 || absY <= absX * 1.35) return;
+
+        const { isTouchpad, isDown } = getWheelGesture(e);
+        const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
+        const scrollEl = discoverResults || discoverSheet;
+        const canScroll = scrollEl ? (scrollEl.scrollHeight > scrollEl.clientHeight + 2) : false;
+        const atEdge = !scrollEl ? true : (isTouchpad
+            ? (scrollEl.scrollTop <= 1)
+            : (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2));
+
+        if (!isDown) {
+            discoverWheelAccumY = 0;
+            return;
+        }
+        if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - discoverLastScrollAt) < 380)) {
+            discoverWheelAccumY = 0;
+            return;
+        }
+
+        if (e.cancelable) e.preventDefault();
+
+        if (discoverWheelResetTimer) clearTimeout(discoverWheelResetTimer);
+        discoverWheelResetTimer = setTimeout(() => {
+            discoverWheelAccumY = 0;
+            wheelLocked = false;
+            discoverWheelResetTimer = null;
+        }, 200);
+
+        if (wheelLocked) {
+            if (Date.now() - wheelLockedAt < 560) return;
+            wheelLocked = false;
+            discoverWheelAccumY = 0;
+        }
+
+        discoverWheelAccumY += e.deltaY;
+        if (Math.abs(discoverWheelAccumY) < 130) return;
+
+        discoverWheelAccumY = 0;
+        wheelLocked = true;
+        wheelLockedAt = Date.now();
+        suppressTouchpadMomentum(550);
+        haptic('light');
+        closeDiscoverModal();
+    }, { passive: false });
 }

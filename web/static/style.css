@@ -3490,6 +3490,25 @@ body.waveform-seek .fp-waveform {
     border: 1px solid var(--border-subtle);
 }
 
+.discover-card-enter {
+    animation: discoverCardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes discoverCardIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+body.reduced-motion .discover-card-enter {
+    animation: none;
+}
+
 .discover-cover {
     width: 46px;
     height: 46px;
