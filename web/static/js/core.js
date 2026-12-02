@@ -138,7 +138,8 @@ function syncTelegramBackButton() {
     const shouldShow = Boolean(
         isFullPlayerOpen || isSettingsOpen || isStatsOpen ||
         isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen ||
-        isTrackPlaylistsModalOpen || isTrackActionsOpen
+        isTrackPlaylistsModalOpen || isTrackActionsOpen ||
+        (typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen)
     );
     if (shouldShow === tgBackButtonVisible) return;
     tgBackButtonVisible = shouldShow;

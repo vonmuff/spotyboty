@@ -1634,6 +1634,8 @@ try {
             closePlaylistModal();
         } else if (isPlActionsOpen) {
             closePlaylistActions();
+        } else if (typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen) {
+            closeDiscoverModal();
         } else if (isStatsOpen) {
             closeStats();
         } else if (isSettingsOpen) {
@@ -1651,6 +1653,7 @@ window.addEventListener('keydown', (e) => {
         else if (isAddTracksModalOpen) closeAddTracksModal();
         else if (isPlModalOpen) closePlaylistModal();
         else if (isPlActionsOpen) closePlaylistActions();
+        else if (typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen) closeDiscoverModal();
         else if (isStatsOpen) closeStats();
         else if (isRoomModalOpen) closeRoomModal();
         else if (isSettingsOpen) closeSettings();

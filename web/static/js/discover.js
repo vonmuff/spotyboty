@@ -1,0 +1,382 @@
+// ===== In-App Music Search & Download (Live Progress via Elixir UserChannel) =====
+const discoverBtn = document.getElementById('discoverBtn');
+const discoverBackdrop = document.getElementById('discoverBackdrop');
+const discoverSheet = document.getElementById('discoverSheet');
+const discoverCloseBtn = document.getElementById('discoverCloseBtn');
+const discoverInput = document.getElementById('discoverInput');
+const discoverClearBtn = document.getElementById('discoverClearBtn');
+const discoverTargetHint = document.getElementById('discoverTargetHint');
+const discoverResults = document.getElementById('discoverResults');
+
+let isDiscoverOpen = false;
+let discoverDebounceTimer = null;
+let discoverSearchSeq = 0;
+let discoverItems = [];
+// url -> { jobId, status: 'queued'|'running'|'done'|'error', text, fileId }
+const discoverJobStates = new Map();
+let discoverPollTimer = null;
+
+function updateDiscoverTargetHint() {
+    if (!discoverTargetHint) return;
+    const activePl = typeof getActiveCustomPlaylist === 'function' ? getActiveCustomPlaylist() : null;
+    if (activePl) {
+        discoverTargetHint.textContent = `Треки добавятся в «${activePl.emoji || '🎧'} ${activePl.name}» и во «Все»`;
+        discoverTargetHint.style.display = 'block';
+    } else {
+        discoverTargetHint.style.display = 'none';
+    }
+}
+
+function openDiscoverModal() {
+    if (!discoverBackdrop || isDiscoverOpen) return;
+    isDiscoverOpen = true;
+    updateDiscoverTargetHint();
+    if (discoverSheet) {
+        discoverSheet.style.transform = '';
+        discoverSheet.classList.remove('dragging');
+    }
+    document.body.classList.add('settings-open');
+    discoverBackdrop.classList.add('open');
+    discoverBackdrop.setAttribute('aria-hidden', 'false');
+    haptic('light');
+    if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
+    setTimeout(() => {
+        if (isDiscoverOpen && discoverInput) discoverInput.focus();
+    }, 180);
+}
+
+function closeDiscoverModal() {
+    if (!discoverBackdrop || !isDiscoverOpen) return;
+    isDiscoverOpen = false;
+    if (discoverSheet) {
+        discoverSheet.style.transform = '';
+        discoverSheet.classList.remove('dragging');
+    }
+    discoverBackdrop.classList.remove('open');
+    discoverBackdrop.setAttribute('aria-hidden', 'true');
+    if (!isSettingsOpen && !isStatsOpen && !isPlModalOpen && !isAddTracksModalOpen && !isRoomModalOpen) {
+        document.body.classList.remove('settings-open');
+    }
+    if (discoverInput) discoverInput.blur();
+    if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
+}
+
+function getDiscoverButtonMeta(item) {
+    const job = discoverJobStates.get(item.url);
+    if (job) {
+        if (job.status === 'done') {
+            return { label: '▶ Слушать', cls: 'done', disabled: false, fileId: job.fileId || item.file_id };
+        }
+        if (job.status === 'queued' || job.status === 'running') {
+            return { label: job.text || '⬇️ Качаю...', cls: 'busy', disabled: true, fileId: null };
+        }
+        if (job.status === 'error') {
+            return { label: '↻ Повторить', cls: 'error', disabled: false, fileId: null };
+        }
+    }
+    if (item.in_playlist && item.file_id) {
+        return { label: '▶ Слушать', cls: 'done', disabled: false, fileId: item.file_id };
+    }
+    if (item.cached) {
+        return { label: '⚡️ Добавить', cls: 'cached', disabled: false, fileId: item.file_id };
+    }
+    return { label: '⬇ Скачать', cls: '', disabled: false, fileId: null };
+}
+
+function renderDiscoverResults() {
+    if (!discoverResults) return;
+    if (!discoverItems.length) {
+        const q = (discoverInput?.value || '').trim();
+        discoverResults.innerHTML = q.length >= 2
+            ? '<div class="discover-empty">Ничего не найдено. Попробуй другой запрос или вставь прямую ссылку.</div>'
+            : '<div class="discover-empty">Введи название трека, артиста или вставь ссылку Spotify / YouTube / SoundCloud</div>';
+        return;
+    }
+
+    discoverResults.innerHTML = '';
+    discoverItems.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'discover-card';
+        card.dataset.url = item.url;
+
+        const img = document.createElement('img');
+        img.className = 'discover-cover';
+        img.src = item.thumb_url || item.cover_url || '';
+        img.alt = '';
+        img.loading = 'lazy';
+        img.onerror = () => { img.style.visibility = 'hidden'; };
+
+        const info = document.createElement('div');
+        info.className = 'discover-info';
+        const durPart = item.duration ? ` · ${item.duration}` : '';
+        const cacheTag = item.cached ? ' ⚡️' : '';
+        info.innerHTML = `
+            <div class="discover-title">${escapeHtml(item.title || 'Без названия')}</div>
+            <div class="discover-sub">${escapeHtml(item.performer || 'Spotify')}${escapeHtml(durPart)}${cacheTag}</div>
+        `;
+
+        const meta = getDiscoverButtonMeta(item);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `discover-action-btn ${meta.cls}`.trim();
+        btn.textContent = meta.label;
+        btn.disabled = meta.disabled;
+        btn.addEventListener('click', () => handleDiscoverAction(item));
+
+        card.appendChild(img);
+        card.appendChild(info);
+        card.appendChild(btn);
+        discoverResults.appendChild(card);
+    });
+}
+
+function updateDiscoverCardByUrl(url) {
+    if (!discoverResults) return;
+    const item = discoverItems.find((x) => x.url === url);
+    if (!item) return;
+    const card = Array.from(discoverResults.children).find((el) => el.dataset && el.dataset.url === url);
+    if (!card) return;
+    const btn = card.querySelector('.discover-action-btn');
+    if (!btn) return;
+    const meta = getDiscoverButtonMeta(item);
+    btn.className = `discover-action-btn ${meta.cls}`.trim();
+    btn.textContent = meta.label;
+    btn.disabled = meta.disabled;
+}
+
+function scheduleDiscoverStatusPoll() {
+    if (discoverPollTimer) return;
+    discoverPollTimer = setInterval(async () => {
+        const pending = [];
+        for (const [url, st] of discoverJobStates.entries()) {
+            if ((st.status === 'queued' || st.status === 'running') && st.jobId) {
+                pending.push([url, st.jobId]);
+            }
+        }
+        if (pending.length === 0) {
+            clearInterval(discoverPollTimer);
+            discoverPollTimer = null;
+            return;
+        }
+        for (const [url, jobId] of pending) {
+            try {
+                const res = await fetch(`/api/discover/status?job_id=${encodeURIComponent(jobId)}`, {
+                    headers: authHeaders(),
+                    credentials: 'same-origin',
+                });
+                if (!res.ok) continue;
+                const data = await res.json();
+                if (data.status === 'done') {
+                    discoverJobStates.set(url, { jobId, status: 'done', text: 'Готово', fileId: data.file_id });
+                    updateDiscoverCardByUrl(url);
+                    if (typeof refreshPlaylistSilently === 'function') {
+                        refreshPlaylistSilently(data.file_id || null, true);
+                    }
+                } else if (data.status === 'error') {
+                    discoverJobStates.set(url, { jobId, status: 'error', text: data.error || 'Ошибка' });
+                    updateDiscoverCardByUrl(url);
+                } else if (data.text) {
+                    discoverJobStates.set(url, { jobId, status: 'running', text: data.text });
+                    updateDiscoverCardByUrl(url);
+                }
+            } catch (e) {}
+        }
+    }, 3000);
+}
+
+async function handleDiscoverAction(item) {
+    const meta = getDiscoverButtonMeta(item);
+    if (meta.cls === 'done' && meta.fileId) {
+        haptic('light');
+        closeDiscoverModal();
+        if (typeof refreshPlaylistSilently === 'function' && !allTracks.some((t) => t.file_id === meta.fileId)) {
+            await refreshPlaylistSilently(meta.fileId, true);
+        }
+        if (typeof playTrackById === 'function') {
+            playTrackById(meta.fileId, true);
+        }
+        return;
+    }
+
+    if (typeof isOfflineMode !== 'undefined' && isOfflineMode) return;
+    haptic('light');
+
+    discoverJobStates.set(item.url, {
+        jobId: null,
+        status: 'running',
+        text: item.cached ? '⚡️ Добавляю...' : '⏳ В очереди...',
+    });
+    updateDiscoverCardByUrl(item.url);
+
+    const activePl = typeof getActiveCustomPlaylist === 'function' ? getActiveCustomPlaylist() : null;
+
+    try {
+        const res = await fetch('/api/discover/download', {
+            method: 'POST',
+            headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                url: item.url,
+                title: item.title,
+                performer: item.performer,
+                source: item.source,
+                duration_sec: item.duration_sec || 0,
+                cover_url: item.cover_url || '',
+                thumb_url: item.thumb_url || '',
+                isrc: item.isrc || null,
+                album: item.album || null,
+                playlist_id: activePl ? activePl.id : null,
+            }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            discoverJobStates.set(item.url, { jobId: null, status: 'error', text: data.error || 'Ошибка' });
+            updateDiscoverCardByUrl(item.url);
+            return;
+        }
+        if (data.status === 'done') {
+            item.in_playlist = true;
+            item.file_id = data.file_id;
+            discoverJobStates.set(item.url, { jobId: null, status: 'done', text: 'Готово', fileId: data.file_id });
+            updateDiscoverCardByUrl(item.url);
+            haptic('medium');
+            if (typeof refreshPlaylistSilently === 'function') {
+                refreshPlaylistSilently(data.file_id || null, true);
+            }
+        } else if (data.job_id) {
+            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', text: '⏳ В очереди...' });
+            updateDiscoverCardByUrl(item.url);
+            scheduleDiscoverStatusPoll();
+        }
+    } catch (e) {
+        discoverJobStates.set(item.url, { jobId: null, status: 'error', text: 'Ошибка сети' });
+        updateDiscoverCardByUrl(item.url);
+    }
+}
+
+async function runDiscoverSearch(rawQuery) {
+    const q = (rawQuery || '').trim();
+    if (discoverClearBtn) discoverClearBtn.style.display = q ? 'inline-flex' : 'none';
+    if (q.length < 2) {
+        discoverItems = [];
+        renderDiscoverResults();
+        return;
+    }
+
+    const seq = ++discoverSearchSeq;
+    if (discoverResults) {
+        discoverResults.innerHTML = '<div class="discover-empty">🔎 Ищу треки...</div>';
+    }
+
+    try {
+        const res = await fetch(`/api/discover/search?q=${encodeURIComponent(q)}`, {
+            headers: authHeaders(),
+            credentials: 'same-origin',
+        });
+        if (seq !== discoverSearchSeq) return;
+        if (!res.ok) {
+            discoverResults.innerHTML = '<div class="discover-empty">Не удалось выполнить поиск. Попробуй ещё раз.</div>';
+            return;
+        }
+        const data = await res.json();
+        if (seq !== discoverSearchSeq) return;
+        discoverItems = Array.isArray(data.results) ? data.results : [];
+        for (const item of discoverItems) {
+            if (item.active_job_id && !discoverJobStates.has(item.url)) {
+                discoverJobStates.set(item.url, { jobId: item.active_job_id, status: 'running', text: '⬇️ Качаю...' });
+                scheduleDiscoverStatusPoll();
+            }
+        }
+        renderDiscoverResults();
+    } catch (e) {
+        if (seq !== discoverSearchSeq) return;
+        if (discoverResults) {
+            discoverResults.innerHTML = '<div class="discover-empty">Нет соединения с сервером.</div>';
+        }
+    }
+}
+
+// Живые события прогресса загрузки из Elixir UserChannel (`user:me`)
+window.addEventListener('sb:user_event', (ev) => {
+    const detail = ev.detail || {};
+    const event = detail.event;
+    const payload = detail.payload || {};
+    const url = payload.url;
+    if (!url) return;
+
+    if (event === 'download_progress') {
+        discoverJobStates.set(url, {
+            jobId: payload.job_id || null,
+            status: 'running',
+            text: payload.text || '⬇️ Качаю...',
+        });
+        updateDiscoverCardByUrl(url);
+    } else if (event === 'download_done') {
+        discoverJobStates.set(url, {
+            jobId: payload.job_id || null,
+            status: 'done',
+            text: 'Готово',
+            fileId: payload.file_id || null,
+        });
+        const item = discoverItems.find((x) => x.url === url);
+        if (item) {
+            item.in_playlist = true;
+            item.file_id = payload.file_id || item.file_id;
+        }
+        updateDiscoverCardByUrl(url);
+        haptic('medium');
+    } else if (event === 'download_error') {
+        discoverJobStates.set(url, {
+            jobId: payload.job_id || null,
+            status: 'error',
+            text: payload.error || 'Ошибка',
+        });
+        updateDiscoverCardByUrl(url);
+    }
+});
+
+if (discoverBtn) discoverBtn.addEventListener('click', openDiscoverModal);
+if (discoverCloseBtn) discoverCloseBtn.addEventListener('click', closeDiscoverModal);
+if (discoverBackdrop) {
+    discoverBackdrop.addEventListener('click', (e) => {
+        if (e.target === discoverBackdrop) closeDiscoverModal();
+    });
+}
+
+if (discoverInput) {
+    discoverInput.addEventListener('input', () => {
+        const val = discoverInput.value;
+        if (discoverClearBtn) discoverClearBtn.style.display = val.trim() ? 'inline-flex' : 'none';
+        if (discoverDebounceTimer) clearTimeout(discoverDebounceTimer);
+        discoverDebounceTimer = setTimeout(() => {
+            discoverDebounceTimer = null;
+            runDiscoverSearch(val);
+        }, 420);
+    });
+    discoverInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (discoverDebounceTimer) {
+                clearTimeout(discoverDebounceTimer);
+                discoverDebounceTimer = null;
+            }
+            runDiscoverSearch(discoverInput.value);
+        }
+    });
+}
+
+if (discoverClearBtn) {
+    discoverClearBtn.addEventListener('click', () => {
+        if (discoverInput) {
+            discoverInput.value = '';
+            discoverInput.focus();
+        }
+        discoverItems = [];
+        discoverClearBtn.style.display = 'none';
+        renderDiscoverResults();
+    });
+}
+
+if (typeof bindMouseSheetDrag === 'function' && discoverSheet) {
+    bindMouseSheetDrag(discoverSheet, () => isDiscoverOpen, closeDiscoverModal);
+}

@@ -11,6 +11,7 @@ const CORE_ASSETS = [
     '/static/js/player.js?v=__ASSET_V__',
     '/static/js/rooms.js?v=__ASSET_V__',
     '/static/js/offline.js?v=__ASSET_V__',
+    '/static/js/discover.js?v=__ASSET_V__',
     '/static/manifest.json',
     '/static/icon-192.png',
     '/static/icon-512.png',
