@@ -428,7 +428,7 @@ function handleUserChannelEvent(event, payload) {
 }
 
 function scheduleRealtimeReconnect() {
-    if (realtimeSocketReconnectTimer || !initData || !navigator.onLine) return;
+    if (realtimeSocketReconnectTimer || !navigator.onLine) return;
     const delay = realtimeSocketRetryMs;
     realtimeSocketRetryMs = Math.min(15000, Math.round(realtimeSocketRetryMs * 1.8));
     realtimeSocketReconnectTimer = setTimeout(() => {
@@ -440,7 +440,7 @@ function scheduleRealtimeReconnect() {
 }
 
 async function ensureRealtimeSocket() {
-    if (!initData || typeof WebSocket === 'undefined') return null;
+    if (typeof WebSocket === 'undefined') return null;
     if (roomWs && roomWs.readyState === WebSocket.OPEN) {
         if (!userChannelJoined) joinUserChannel();
         return roomWs;
@@ -450,7 +450,8 @@ async function ensureRealtimeSocket() {
     realtimeSocketConnecting = (async () => {
         const cfg = await fetchRoomConfig();
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const qs = new URLSearchParams({ vsn: '2.0.0', init_data: initData });
+        const qs = new URLSearchParams({ vsn: '2.0.0' });
+        if (initData) qs.set('init_data', initData);
         const wsUrl = `${proto}//${window.location.host}${cfg.ws_path || '/ws/rooms/websocket'}?${qs.toString()}`;
 
         return new Promise((resolve, reject) => {

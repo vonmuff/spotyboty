@@ -40,6 +40,47 @@ defmodule RoomsElixir.TelegramAuth do
 
   def verify(_, _), do: {:error, :invalid_input}
 
+  @doc """
+  Cryptographic verification of SpotyBoty PWA `sb_session` cookie (`uid.exp.sig`).
+  Matches Python `web/server.py` `sign_pwa_token` / `verify_pwa_token`.
+  """
+  @spec verify_pwa_session(String.t() | nil, String.t()) :: {:ok, map()} | {:error, atom()}
+  def verify_pwa_session(token, bot_token)
+      when is_binary(token) and is_binary(bot_token) and byte_size(token) > 0 and
+             byte_size(bot_token) > 0 do
+    case String.split(String.trim(token), ".") do
+      [raw_uid, raw_exp, received_sig] when byte_size(received_sig) == 32 ->
+        with {uid, ""} when uid > 0 <- Integer.parse(raw_uid),
+             {exp, ""} <- Integer.parse(raw_exp),
+             true <- exp >= System.system_time(:second) do
+          media_sign_key =
+            :crypto.hash(:sha256, "media:" <> bot_token)
+            |> Base.encode16(case: :lower)
+
+          payload = "pwa:session:#{uid}:#{exp}"
+
+          expected_sig =
+            :crypto.mac(:hmac, :sha256, media_sign_key, payload)
+            |> Base.encode16(case: :lower)
+            |> binary_part(0, 32)
+
+          if Plug.Crypto.secure_compare(String.downcase(received_sig), expected_sig) do
+            {:ok, %{user_id: uid, name: "PWA", username: ""}}
+          else
+            {:error, :invalid_signature}
+          end
+        else
+          false -> {:error, :expired}
+          _ -> {:error, :invalid_format}
+        end
+
+      _ ->
+        {:error, :invalid_format}
+    end
+  end
+
+  def verify_pwa_session(_, _), do: {:error, :invalid_input}
+
   defp check_auth_date(%{"auth_date" => raw}) when is_binary(raw) do
     case Integer.parse(raw) do
       {ts, ""} ->

@@ -90,4 +90,25 @@ defmodule RoomsElixirTest do
     assert ok_conn.status == 200
     assert_receive {:user_event, "playlist_updated", %{"action" => "added", "file_id" => "file_abc"}}
   end
+
+  test "TelegramAuth.verify_pwa_session verifies valid sb_session cookie and rejects expired/tampered" do
+    bot_token = "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+    media_key = :crypto.hash(:sha256, "media:" <> bot_token) |> Base.encode16(case: :lower)
+    exp = System.system_time(:second) + 3600
+    sig =
+      :crypto.mac(:hmac, :sha256, media_key, "pwa:session:99:#{exp}")
+      |> Base.encode16(case: :lower)
+      |> binary_part(0, 32)
+
+    token = "99.#{exp}.#{sig}"
+    assert {:ok, %{user_id: 99}} = TelegramAuth.verify_pwa_session(token, bot_token)
+    assert {:error, :invalid_signature} = TelegramAuth.verify_pwa_session("99.#{exp}." <> String.duplicate("0", 32), bot_token)
+
+    expired_exp = System.system_time(:second) - 60
+    expired_sig =
+      :crypto.mac(:hmac, :sha256, media_key, "pwa:session:99:#{expired_exp}")
+      |> Base.encode16(case: :lower)
+      |> binary_part(0, 32)
+    assert {:error, :expired} = TelegramAuth.verify_pwa_session("99.#{expired_exp}.#{expired_sig}", bot_token)
+  end
 end
