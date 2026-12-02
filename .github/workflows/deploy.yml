@@ -20,7 +20,7 @@ jobs:
 
       - name: Verify Python syntax
         run: |
-          python3 -m py_compile main.py bot/*.py bot/handlers/*.py services/*.py web/server.py
+          python3 -m py_compile main.py bot/*.py bot/handlers/*.py services/*.py web/*.py
 
       - name: Verify JS syntax & DOM IDs
         run: |

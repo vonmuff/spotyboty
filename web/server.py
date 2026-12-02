@@ -1352,8 +1352,10 @@ def create_web_app(bot: Bot) -> web.Application:
     """Создает единое aiohttp-приложение для WebApp-виджета и Telegram Webhook"""
     global bot_instance
     bot_instance = bot
+    from web.discover import discover_routes
     app = web.Application()
     app.add_routes(routes)
+    app.add_routes(discover_routes)
     app.router.add_static('/static', WEB_STATIC_DIR)
     app.on_startup.append(_on_startup)
     app.on_cleanup.append(_on_cleanup)
