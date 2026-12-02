@@ -152,6 +152,8 @@ async def cq_search_page(callback: types.CallbackQuery):
 @router.message(F.text)
 async def handle_music_request(message: types.Message):
     query = message.text.strip()
+    if not query or query.startswith("/"):
+        return
     clean_query = await normalize_query(query)
     ext_media = parse_external_media_url(clean_query)
     cache_key = clean_query if ("spotify.com" in clean_query or ext_media) else clean_query.lower()
