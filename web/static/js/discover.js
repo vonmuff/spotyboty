@@ -503,6 +503,15 @@ if (discoverBackdrop) {
 
         if (!isDown) {
             discoverWheelAccumY = 0;
+            // Не даём скроллу вверх утекать на задний фон, когда список не скроллится или уже на краю
+            if (!insideSheet || onHeaderOrHandle || !canScroll) {
+                if (e.cancelable) e.preventDefault();
+            } else if (scrollEl) {
+                const atOtherEdge = isTouchpad
+                    ? (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2)
+                    : (scrollEl.scrollTop <= 1);
+                if (atOtherEdge && e.cancelable) e.preventDefault();
+            }
             return;
         }
         if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - discoverLastScrollAt) < 380)) {

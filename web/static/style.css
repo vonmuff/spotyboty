@@ -3408,6 +3408,9 @@ body.waveform-seek .fp-waveform {
     height: min(82vh, 660px);
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
 }
 
 .discover-search-row {
@@ -3461,6 +3464,9 @@ body.waveform-seek .fp-waveform {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
     display: flex;
     flex-direction: column;
     gap: 8px;
