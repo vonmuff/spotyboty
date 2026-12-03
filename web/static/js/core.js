@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
     fpTheme: 'auto', // 'auto' | 'dark' | 'light'
     sortOrder: 'newest', // 'newest' | 'oldest' | 'title' | 'artist'
     density: 'normal', // 'normal' | 'compact'
+    listStyle: 'flat', // 'flat' | 'cards'
     swipeMode: 'playlists', // 'playlists' | 'tracks'
     coverStyle: 'square', // 'square' | 'vinyl'
     ambientStyle: 'mesh', // 'mesh' | 'aurora' | 'bokeh' | 'parallax' | 'drift' | 'static'
@@ -273,6 +274,7 @@ function applyUserSettings() {
     document.body.classList.toggle('hide-send-btn', Boolean(userSettings.hideSendBtn));
     document.body.classList.toggle('hide-delete-btn', Boolean(userSettings.hideDeleteBtn));
     document.body.classList.toggle('compact-list', userSettings.density === 'compact');
+    document.body.classList.toggle('cards-list', userSettings.listStyle === 'cards');
     document.body.classList.toggle('vinyl-cover', userSettings.coverStyle === 'vinyl');
     document.body.classList.toggle('no-marquee', !userSettings.marquee);
     document.body.classList.toggle('reduced-motion', Boolean(userSettings.reducedMotion));

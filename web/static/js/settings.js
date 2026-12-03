@@ -265,6 +265,12 @@ function syncSettingsUI() {
     densitySegment.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.density === userSettings.density);
     });
+    const listStyleSegEl = document.getElementById('listStyleSegment');
+    if (listStyleSegEl) {
+        listStyleSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.listStyle === (userSettings.listStyle || 'flat'));
+        });
+    }
     swipeModeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.swipeMode === (userSettings.swipeMode || 'playlists'));
     });
@@ -759,6 +765,19 @@ optHaptic.addEventListener('change', () => {
     saveUserSettings();
     if (userSettings.haptic) haptic('light');
 });
+
+const listStyleSegment = document.getElementById('listStyleSegment');
+if (listStyleSegment) {
+    listStyleSegment.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        userSettings.listStyle = btn.dataset.listStyle || 'flat';
+        saveUserSettings();
+        applyUserSettings();
+        syncSettingsUI();
+        haptic('light');
+    });
+}
 
 if (optMobileFullscreen) {
     optMobileFullscreen.addEventListener('change', () => {

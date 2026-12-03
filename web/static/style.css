@@ -664,6 +664,27 @@ body.is-desktop .desktop-search-wrap .search-box {
     border-color: transparent;
 }
 
+body.cards-list .track-list {
+    padding: 12px 16px;
+    gap: 8px;
+}
+
+body.cards-list .track-swipe-wrap {
+    border-radius: 14px;
+}
+
+body.cards-list .track-item {
+    padding: 10px;
+    background: var(--bg-card);
+    border-radius: 14px;
+    border: 1px solid var(--border-subtle);
+}
+
+body.cards-list .track-item.active {
+    background: color-mix(in srgb, var(--accent) 13%, var(--bg-card));
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
 @keyframes cardEnter {
     from {
         opacity: 0;
