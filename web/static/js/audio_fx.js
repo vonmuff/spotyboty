@@ -266,8 +266,10 @@ function setAudioFxFadeGain(mult) {
     if (!audioFxCtx || !audioFxFadeGain) return false;
     const clamped = Math.max(0, Math.min(1, Number(mult) || 0));
     try {
-        audioFxFadeGain.gain.cancelScheduledValues(audioFxCtx.currentTime);
-        audioFxFadeGain.gain.setValueAtTime(clamped, audioFxCtx.currentTime);
+        const now = audioFxCtx.currentTime;
+        audioFxFadeGain.gain.cancelScheduledValues(now);
+        // 8 мс де-зиппер сглаживание убирает щелчки/хлопки при резкой смене громкости
+        audioFxFadeGain.gain.setTargetAtTime(clamped, now, 0.008);
         return true;
     } catch (e) {
         audioFxFadeGain.gain.value = clamped;

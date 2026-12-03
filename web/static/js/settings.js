@@ -1,5 +1,6 @@
 // ===== Audio Fade & Sleep Timer =====
 let audioFadeRafId = null;
+let audioPauseDrainTimer = null;
 let isAudioFadingOut = false;
 let currentFadeLevel = 1; // 0..1 perceptual fade multiplier
 let sleepMode = 'off'; // 'off' | '15' | '30' | '60' | 'track'
@@ -22,6 +23,10 @@ function cancelAudioFade() {
     if (audioFadeRafId !== null) {
         cancelAnimationFrame(audioFadeRafId);
         audioFadeRafId = null;
+    }
+    if (audioPauseDrainTimer !== null) {
+        clearTimeout(audioPauseDrainTimer);
+        audioPauseDrainTimer = null;
     }
     isAudioFadingOut = false;
 }
@@ -150,16 +155,27 @@ function pauseWithFade() {
     const targetVol = getTargetVolume();
     if (!userSettings.audioFade || audio.paused) {
         audio.pause();
-        applyEffectiveAudioLevel(1, targetVol);
         return;
     }
     isAudioFadingOut = true;
     if (typeof updatePlayButtons === 'function') updatePlayButtons(false);
     const startVol = targetVol * currentFadeLevel;
-    fadeAudioVolume(startVol, 0, 400, () => {
-        isAudioFadingOut = false;
-        audio.pause();
-        applyEffectiveAudioLevel(1, targetVol);
+    fadeAudioVolume(startVol, 0, 380, () => {
+        // Даём аудио-буферу ~40 мс догореть в полной тишине перед audio.pause() и НЕ возвращаем gain обратно в 1
+        audioPauseDrainTimer = setTimeout(() => {
+            audioPauseDrainTimer = null;
+            isAudioFadingOut = false;
+            audio.pause();
+        }, 40);
+    });
+}
+
+if (audio) {
+    audio.addEventListener('play', () => {
+        // Страховка: если трек запустили напрямую (например из Jam-комнаты) после паузы в нуле
+        if (!isAudioFadingOut && audioFadeRafId === null && currentFadeLevel < 0.05 && !userSettings.audioFade) {
+            applyEffectiveAudioLevel(1, getTargetVolume());
+        }
     });
 }
 
