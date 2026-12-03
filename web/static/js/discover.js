@@ -15,13 +15,17 @@ let isDiscoverOpen = false;
 let discoverDebounceTimer = null;
 let discoverSearchSeq = 0;
 let discoverItems = [];
-// url -> { jobId, status: 'queued'|'running'|'done'|'error', stage, text, fileId, title, performer }
+let discoverCollection = null;
+// url -> { jobId, status: 'queued'|'running'|'done'|'error', stage, text, fileId, title, performer, pct }
 const discoverJobStates = new Map();
 let discoverPollTimer = null;
 let downloadBannerHideTimer = null;
 
-function getDownloadStageProgress(stage, status) {
+function getDownloadStageProgress(stage, status, explicitPct = null) {
     if (status === 'done' || status === 'error') return 100;
+    if (typeof explicitPct === 'number' && Number.isFinite(explicitPct)) {
+        return Math.max(2, Math.min(99, Math.round(explicitPct)));
+    }
     if (stage === 'uploading') return 85;
     if (stage === 'downloading') return 60;
     if (stage === 'searching') return 30;
@@ -44,7 +48,7 @@ function renderDownloadBanner(completedEntry = null) {
             downloadBannerHideTimer = null;
         }
         const avgPct = Math.round(
-            activeEntries.reduce((sum, st) => sum + getDownloadStageProgress(st.stage, st.status), 0) / activeEntries.length
+            activeEntries.reduce((sum, st) => sum + getDownloadStageProgress(st.stage, st.status, st.pct), 0) / activeEntries.length
         );
         downloadBanner.classList.add('visible');
         downloadBanner.classList.remove('is-done', 'is-error');
@@ -91,6 +95,7 @@ function resetDiscoverSearchState() {
     }
     discoverSearchSeq++;
     discoverItems = [];
+    discoverCollection = null;
     if (discoverInput) discoverInput.value = '';
     if (discoverClearBtn) discoverClearBtn.style.display = 'none';
     renderDiscoverResults();
@@ -155,6 +160,67 @@ function getDiscoverButtonMeta(item) {
     return { label: 'Скачать', cls: '', disabled: false, fileId: null };
 }
 
+async function startCollectionImport(mode) {
+    if (!discoverCollection || !discoverItems.length) return;
+    if (typeof isOfflineMode !== 'undefined' && isOfflineMode) return;
+    haptic('medium');
+
+    const title = discoverCollection.title || 'Плейлист Spotify';
+    const tracksPayload = discoverItems.map((it) => ({
+        url: it.url,
+        title: it.title,
+        performer: it.performer,
+        duration_sec: it.duration_sec || 0,
+        cover_url: it.cover_url || '',
+        thumb_url: it.thumb_url || '',
+        isrc: it.isrc || null,
+        album: it.album || null,
+    }));
+
+    const btns = discoverResults ? discoverResults.querySelectorAll('.discover-col-btn') : [];
+    btns.forEach((b) => { b.disabled = true; });
+
+    try {
+        const res = await fetch('/api/discover/import_collection', {
+            method: 'POST',
+            headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ title, mode, tracks: tracksPayload }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            btns.forEach((b) => { b.disabled = false; });
+            if (data.error && tg.showAlert) tg.showAlert(data.error);
+            return;
+        }
+
+        const jobId = data.job_id;
+        const jobKey = `collection:${jobId}`;
+        discoverJobStates.set(jobKey, {
+            jobId,
+            status: 'running',
+            stage: 'running',
+            pct: 2,
+            text: 'Загрузка...',
+            title,
+            performer: '',
+        });
+
+        closeDiscoverModal();
+        renderDownloadBanner();
+        scheduleDiscoverStatusPoll();
+
+        if (typeof refreshPlaylistSilently === 'function') {
+            await refreshPlaylistSilently(null, true);
+            if (data.playlist_id && typeof selectPlaylistTab === 'function') {
+                selectPlaylistTab(data.playlist_id, false);
+            }
+        }
+    } catch (e) {
+        btns.forEach((b) => { b.disabled = false; });
+    }
+}
+
 function renderDiscoverResults() {
     if (!discoverResults) return;
     if (!discoverItems.length) {
@@ -166,6 +232,35 @@ function renderDiscoverResults() {
     }
 
     discoverResults.innerHTML = '';
+
+    if (discoverCollection) {
+        const colCard = document.createElement('div');
+        colCard.className = 'discover-collection-card discover-card-enter';
+        const kindLabel = discoverCollection.type === 'album' ? 'Альбом' : 'Плейлист';
+        const totalTxt = discoverCollection.total_tracks > discoverCollection.loaded_tracks
+            ? `первые ${discoverCollection.loaded_tracks} из ${discoverCollection.total_tracks}`
+            : `${discoverCollection.loaded_tracks} треков`;
+        const cachedTxt = discoverCollection.cached_count > 0 ? ` · ${discoverCollection.cached_count} в кэше` : '';
+
+        colCard.innerHTML = `
+            <div class="discover-col-head">
+                ${discoverCollection.cover_url ? `<img class="discover-col-cover" src="${escapeHtml(discoverCollection.cover_url)}" alt="">` : ''}
+                <div class="discover-col-meta">
+                    <div class="discover-col-kicker">${kindLabel} Spotify</div>
+                    <div class="discover-col-title">${escapeHtml(discoverCollection.title || 'Плейлист')}</div>
+                    <div class="discover-col-sub">${escapeHtml(totalTxt)}${escapeHtml(cachedTxt)}</div>
+                </div>
+            </div>
+            <div class="discover-col-actions">
+                <button class="discover-col-btn primary" type="button" data-col-mode="new_playlist">В новый плейлист</button>
+                <button class="discover-col-btn" type="button" data-col-mode="all">Только во «Все»</button>
+            </div>
+        `;
+        colCard.querySelectorAll('.discover-col-btn').forEach((btn) => {
+            btn.addEventListener('click', () => startCollectionImport(btn.dataset.colMode || 'all'));
+        });
+        discoverResults.appendChild(colCard);
+    }
     discoverItems.forEach((item, idx) => {
         const card = document.createElement('div');
         card.className = 'discover-card discover-card-enter';
@@ -241,7 +336,7 @@ function scheduleDiscoverStatusPoll() {
                 const data = await res.json();
                 const prev = discoverJobStates.get(url) || {};
                 if (data.status === 'done') {
-                    const entry = { ...prev, jobId, status: 'done', stage: 'done', text: 'Готово', fileId: data.file_id };
+                    const entry = { ...prev, jobId, status: 'done', stage: 'done', pct: 100, text: 'Готово', fileId: data.file_id };
                     discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
                     renderDownloadBanner(entry);
@@ -253,8 +348,15 @@ function scheduleDiscoverStatusPoll() {
                     discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
                     renderDownloadBanner(entry);
-                } else if (data.text) {
-                    discoverJobStates.set(url, { ...prev, jobId, status: 'running', stage: data.stage || prev.stage, text: data.text });
+                } else if (data.text || typeof data.pct === 'number') {
+                    discoverJobStates.set(url, {
+                        ...prev,
+                        jobId,
+                        status: 'running',
+                        stage: data.stage || prev.stage,
+                        pct: typeof data.pct === 'number' ? data.pct : prev.pct,
+                        text: data.text || prev.text,
+                    });
                     updateDiscoverCardByUrl(url);
                     renderDownloadBanner();
                 }
@@ -370,6 +472,13 @@ async function runDiscoverSearch(rawQuery) {
         }
         const data = await res.json();
         if (seq !== discoverSearchSeq) return;
+        if (data.error) {
+            discoverCollection = null;
+            discoverItems = [];
+            discoverResults.innerHTML = `<div class="discover-empty">${escapeHtml(data.error)}</div>`;
+            return;
+        }
+        discoverCollection = data.collection || null;
         discoverItems = Array.isArray(data.results) ? data.results : [];
         for (const item of discoverItems) {
             if (item.active_job_id && !discoverJobStates.has(item.url)) {
@@ -391,6 +500,36 @@ window.addEventListener('sb:user_event', (ev) => {
     const detail = ev.detail || {};
     const event = detail.event;
     const payload = detail.payload || {};
+
+    if (event === 'collection_progress' && payload.job_id) {
+        const key = `collection:${payload.job_id}`;
+        const prev = discoverJobStates.get(key) || {};
+        discoverJobStates.set(key, {
+            ...prev,
+            jobId: payload.job_id,
+            status: 'running',
+            stage: 'running',
+            pct: typeof payload.pct === 'number' ? payload.pct : prev.pct,
+        });
+        renderDownloadBanner();
+        return;
+    }
+    if (event === 'collection_done' && payload.job_id) {
+        const key = `collection:${payload.job_id}`;
+        const prev = discoverJobStates.get(key) || {};
+        const entry = {
+            ...prev,
+            jobId: payload.job_id,
+            status: 'done',
+            stage: 'done',
+            pct: 100,
+        };
+        discoverJobStates.set(key, entry);
+        renderDownloadBanner(entry);
+        haptic('medium');
+        return;
+    }
+
     const url = payload.url;
     if (!url) return;
 
