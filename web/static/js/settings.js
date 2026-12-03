@@ -268,6 +268,12 @@ function syncSettingsUI() {
             btn.classList.toggle('active', btn.dataset.accentFg === (userSettings.accentFgMode || 'auto'));
         });
     }
+    const fontSegEl = document.getElementById('fontSegment');
+    if (fontSegEl) {
+        fontSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.font === (userSettings.fontFamily || 'rubik'));
+        });
+    }
     fpThemeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.fpTheme === userSettings.fpTheme);
     });
@@ -974,6 +980,22 @@ if (accentToneSegment) {
         saveUserSettings();
         applyUserSettings();
         syncSettingsUI();
+        haptic('light');
+    });
+}
+
+const fontSegment = document.getElementById('fontSegment');
+if (fontSegment) {
+    fontSegment.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        userSettings.fontFamily = btn.dataset.font || 'rubik';
+        saveUserSettings();
+        applyUserSettings();
+        syncSettingsUI();
+        if (typeof refreshAllMarquees === 'function') {
+            setTimeout(refreshAllMarquees, 250);
+        }
         haptic('light');
     });
 }

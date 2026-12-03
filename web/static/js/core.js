@@ -28,10 +28,50 @@ function getActiveAccentPresets() {
     return ACCENT_PALETTES[userSettings.accentTone] || ACCENT_PALETTES.cool;
 }
 
+const FONT_PRESETS = {
+    rubik: {
+        family: "'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: null, // уже подключён в <head>
+    },
+    jbmono: {
+        family: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+        href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap',
+    },
+    golos: {
+        family: "'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap',
+    },
+    manrope: {
+        family: "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap',
+    },
+    comfortaa: {
+        family: "'Comfortaa', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;500;600;700&display=swap',
+    },
+    system: {
+        family: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+        href: null,
+    },
+};
+
+const loadedFontKeys = new Set(['rubik', 'system']);
+
+function ensureFontLoaded(fontKey) {
+    const preset = FONT_PRESETS[fontKey];
+    if (!preset || !preset.href || loadedFontKeys.has(fontKey)) return;
+    loadedFontKeys.add(fontKey);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = preset.href;
+    document.head.appendChild(link);
+}
+
 const DEFAULT_SETTINGS = {
     accent: 'spotify',
     accentTone: 'cool', // 'cool' | 'warm'
     accentFgMode: 'auto', // 'auto' | 'light' | 'dark'
+    fontFamily: 'rubik', // 'rubik' | 'jbmono' | 'golos' | 'manrope' | 'comfortaa' | 'system'
     fpTheme: 'auto', // 'auto' | 'dark' | 'light'
     sortOrder: 'newest', // 'newest' | 'oldest' | 'title' | 'artist'
     density: 'normal', // 'normal' | 'compact'
@@ -291,6 +331,10 @@ function applyUserSettings() {
             if (p) btn.style.setProperty('--swatch', p.accent);
         });
     }
+    const fontKey = FONT_PRESETS[userSettings.fontFamily] ? userSettings.fontFamily : 'rubik';
+    ensureFontLoaded(fontKey);
+    document.documentElement.style.setProperty('--app-font', FONT_PRESETS[fontKey].family);
+    document.body.dataset.font = fontKey;
     document.body.classList.toggle('no-equalizer', !userSettings.equalizer);
     document.body.classList.toggle('no-ambient-bg', !userSettings.ambientBg);
     document.body.dataset.ambientStyle = userSettings.ambientStyle || 'mesh';
