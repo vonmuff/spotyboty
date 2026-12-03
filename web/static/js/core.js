@@ -254,9 +254,9 @@ function computeAccentFg(accentKey) {
         hex = (ACCENT_PRESETS[accentKey] || ACCENT_PRESETS.spotify).accent;
     }
     const rgb = parseHexColor(hex);
-    if (!rgb) return '#0b1116';
+    if (!rgb) return '#ffffff';
     const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-    return lum >= 138 ? '#0b1116' : '#ffffff';
+    return lum >= 185 ? '#0b1116' : '#ffffff';
 }
 
 function applyUserSettings() {

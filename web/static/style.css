@@ -4,7 +4,7 @@
     --bg-card-hover: color-mix(in srgb, var(--bg-card) 86%, var(--text-primary) 14%);
     --accent: #1db954;
     --accent-hover: #1ed760;
-    --accent-fg: #0b1116;
+    --accent-fg: #ffffff;
     --text-primary: var(--tg-theme-text-color, #ffffff);
     --text-secondary: var(--tg-theme-hint-color, #9ca3af);
     --danger: var(--tg-theme-destructive-text-color, #ef4444);
