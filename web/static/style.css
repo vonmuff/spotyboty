@@ -475,10 +475,10 @@ body.is-desktop .desktop-search-wrap .search-box {
 }
 
 .track-list {
-    padding: 12px 16px;
+    padding: 8px 10px 14px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 2px;
     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
 }
 
@@ -494,7 +494,7 @@ body.is-desktop .desktop-search-wrap .search-box {
 
 .track-swipe-wrap {
     position: relative;
-    border-radius: 14px;
+    border-radius: 10px;
     overflow: hidden;
     touch-action: pan-y;
 }
@@ -529,6 +529,7 @@ body.is-desktop .desktop-search-wrap .search-box {
 }
 
 .track-swipe-wrap.drag-active .track-item {
+    background: var(--bg-card);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
     border-color: var(--accent);
     transform: scale(1.015);
@@ -590,15 +591,22 @@ body.is-desktop .desktop-search-wrap .search-box {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px;
-    background: var(--bg-card);
-    border-radius: 14px;
+    padding: 8px 10px;
+    background: transparent;
+    border-radius: 10px;
     cursor: pointer;
-    transition: background 0.2s, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    border: 1px solid var(--border-subtle);
+    transition: background 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    border: 1px solid transparent;
+}
+
+@media (hover: hover) {
+    .track-item:hover {
+        background: var(--surface-chip);
+    }
 }
 
 .track-item.swiping {
+    background: var(--bg-main);
     will-change: transform;
     transition: none !important;
 }
@@ -651,8 +659,8 @@ body.is-desktop .desktop-search-wrap .search-box {
 }
 
 .track-item.active {
-    background: color-mix(in srgb, var(--accent) 13%, var(--bg-card));
-    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-color: transparent;
 }
 
 @keyframes cardEnter {
