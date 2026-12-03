@@ -3717,6 +3717,14 @@ body.reduced-motion .discover-card-enter {
     animation: settingsTabIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.settings-tab-panel.active.slide-from-right {
+    animation: settingsTabFromRight 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.settings-tab-panel.active.slide-from-left {
+    animation: settingsTabFromLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes settingsTabIn {
     from {
         opacity: 0;
@@ -3728,7 +3736,31 @@ body.reduced-motion .discover-card-enter {
     }
 }
 
-body.reduced-motion .settings-tab-panel.active {
+@keyframes settingsTabFromRight {
+    from {
+        opacity: 0;
+        transform: translate3d(24px, 0, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes settingsTabFromLeft {
+    from {
+        opacity: 0;
+        transform: translate3d(-24px, 0, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+body.reduced-motion .settings-tab-panel.active,
+body.reduced-motion .settings-tab-panel.active.slide-from-right,
+body.reduced-motion .settings-tab-panel.active.slide-from-left {
     animation: none;
 }
 

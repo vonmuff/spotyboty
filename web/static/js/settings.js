@@ -354,23 +354,162 @@ settingsBackdrop.addEventListener('click', (e) => {
 const settingsTabsEl = document.getElementById('settingsTabs');
 const settingsBodyEl = document.getElementById('settingsBody');
 const getSettingsScrollEl = () => settingsBodyEl || settingsSheet;
+const SETTINGS_TAB_ORDER = ['player', 'audio', 'appearance', 'system'];
+let activeSettingsTab = 'player';
+
+function switchSettingsTab(targetTab, direction = 0) {
+    if (!SETTINGS_TAB_ORDER.includes(targetTab) || targetTab === activeSettingsTab) return;
+    const prevIdx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+    const nextIdx = SETTINGS_TAB_ORDER.indexOf(targetTab);
+    const dir = direction !== 0 ? direction : (nextIdx > prevIdx ? 1 : -1);
+    activeSettingsTab = targetTab;
+
+    if (settingsTabsEl) {
+        settingsTabsEl.querySelectorAll('.seg-btn').forEach((b) => {
+            b.classList.toggle('active', b.dataset.settingsTab === targetTab);
+        });
+    }
+    settingsSheet.querySelectorAll('.settings-tab-panel').forEach((panel) => {
+        const isTarget = panel.dataset.settingsPanel === targetTab;
+        panel.classList.remove('slide-from-right', 'slide-from-left');
+        panel.classList.toggle('active', isTarget);
+        if (isTarget) {
+            void panel.offsetWidth;
+            panel.classList.add(dir > 0 ? 'slide-from-right' : 'slide-from-left');
+        }
+    });
+    getSettingsScrollEl().scrollTop = 0;
+    haptic('light');
+}
+
+function stepSettingsTab(delta) {
+    const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= SETTINGS_TAB_ORDER.length) return false;
+    switchSettingsTab(SETTINGS_TAB_ORDER[nextIdx], delta);
+    return true;
+}
 
 if (settingsTabsEl) {
     settingsTabsEl.addEventListener('click', (e) => {
         const btn = e.target.closest('.seg-btn');
         if (!btn || !btn.dataset.settingsTab) return;
-        const targetTab = btn.dataset.settingsTab;
-        if (btn.classList.contains('active')) return;
-        settingsTabsEl.querySelectorAll('.seg-btn').forEach((b) => {
-            b.classList.toggle('active', b === btn);
-        });
-        settingsSheet.querySelectorAll('.settings-tab-panel').forEach((panel) => {
-            panel.classList.toggle('active', panel.dataset.settingsPanel === targetTab);
-        });
-        getSettingsScrollEl().scrollTop = 0;
-        haptic('light');
+        switchSettingsTab(btn.dataset.settingsTab);
     });
 }
+
+// Horizontal touch swipe on mobile to switch settings tabs smoothly
+let stTabTouchX = 0;
+let stTabTouchY = 0;
+let stTabTouchAt = 0;
+let stTabTouchDx = 0;
+let stTabTouchMode = null; // null | 'h' | 'v'
+let stTabTouchRaf = null;
+
+function renderSettingsTabDrag() {
+    stTabTouchRaf = null;
+    if (stTabTouchMode !== 'h' || !settingsBodyEl) return;
+    const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+    const atBoundary = (idx === 0 && stTabTouchDx > 0) || (idx === SETTINGS_TAB_ORDER.length - 1 && stTabTouchDx < 0);
+    const damped = stTabTouchDx * (atBoundary ? 0.14 : 0.34);
+    settingsBodyEl.style.transform = `translate3d(${damped.toFixed(1)}px, 0, 0)`;
+}
+
+if (settingsBodyEl) {
+    settingsBodyEl.addEventListener('touchstart', (e) => {
+        if (!isSettingsOpen || e.touches.length !== 1) return;
+        if (e.target && e.target.closest && e.target.closest('input[type="range"], .eq-graph-wrap, select')) return;
+        stTabTouchX = e.touches[0].clientX;
+        stTabTouchY = e.touches[0].clientY;
+        stTabTouchAt = Date.now();
+        stTabTouchDx = 0;
+        stTabTouchMode = null;
+    }, { passive: true });
+
+    settingsBodyEl.addEventListener('touchmove', (e) => {
+        if (!isSettingsOpen || e.touches.length !== 1) return;
+        if (stTabTouchMode === 'v') return;
+        const dx = e.touches[0].clientX - stTabTouchX;
+        const dy = e.touches[0].clientY - stTabTouchY;
+        if (!stTabTouchMode) {
+            if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+            if (Math.abs(dx) > Math.abs(dy) * 1.35) {
+                stTabTouchMode = 'h';
+                stSwipeActive = false;
+                settingsBodyEl.style.transition = 'none';
+            } else {
+                stTabTouchMode = 'v';
+                return;
+            }
+        }
+        if (e.cancelable) e.preventDefault();
+        stTabTouchDx = dx;
+        if (stTabTouchRaf === null) {
+            stTabTouchRaf = requestAnimationFrame(renderSettingsTabDrag);
+        }
+    }, { passive: false });
+
+    const endSettingsTabTouch = () => {
+        if (stTabTouchRaf !== null) {
+            cancelAnimationFrame(stTabTouchRaf);
+            stTabTouchRaf = null;
+        }
+        if (stTabTouchMode !== 'h') {
+            stTabTouchMode = null;
+            return;
+        }
+        const dx = stTabTouchDx;
+        const elapsed = Math.max(1, Date.now() - stTabTouchAt);
+        const vx = Math.abs(dx) / elapsed;
+        stTabTouchMode = null;
+        stTabTouchDx = 0;
+
+        settingsBodyEl.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+        settingsBodyEl.style.transform = '';
+        setTimeout(() => {
+            if (settingsBodyEl) settingsBodyEl.style.transition = '';
+        }, 210);
+
+        if (Math.abs(dx) > 46 || vx > 0.35) {
+            stepSettingsTab(dx < 0 ? 1 : -1);
+        }
+    };
+
+    settingsBodyEl.addEventListener('touchend', endSettingsTabTouch);
+    settingsBodyEl.addEventListener('touchcancel', endSettingsTabTouch);
+}
+
+// Two-finger horizontal touchpad swipe on PC to switch settings tabs
+let settingsWheelX = 0;
+let settingsWheelXResetTimer = null;
+let settingsWheelXLockedUntil = 0;
+
+settingsSheet.addEventListener('wheel', (e) => {
+    if (!isSettingsOpen || e.ctrlKey) return;
+    if (e.target && e.target.closest && e.target.closest('.eq-graph-wrap')) return;
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    if (absX < 6 || absX <= absY * 1.35) return;
+
+    if (e.cancelable) e.preventDefault();
+
+    if (settingsWheelXResetTimer) clearTimeout(settingsWheelXResetTimer);
+    settingsWheelXResetTimer = setTimeout(() => {
+        settingsWheelX = 0;
+        settingsWheelXResetTimer = null;
+    }, 220);
+
+    const now = Date.now();
+    if (now < settingsWheelXLockedUntil) return;
+
+    settingsWheelX += e.deltaX;
+    if (Math.abs(settingsWheelX) < 65) return;
+
+    const dir = settingsWheelX > 0 ? 1 : -1;
+    settingsWheelX = 0;
+    settingsWheelXLockedUntil = now + 420;
+    stepSettingsTab(dir);
+}, { passive: false });
 
 // 60fps swipe-down gesture to close settings sheet
 let stSwipeStartY = 0;
