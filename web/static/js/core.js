@@ -6,12 +6,12 @@ const SETTINGS_STORAGE_KEY = 'spotyboty_settings_v1';
 const LAST_TRACK_STORAGE_KEY = 'spotyboty_last_track_v1';
 
 const ACCENT_PRESETS = {
-    spotify: { accent: '#1db954', hover: '#1ed760' },
-    telegram: { accent: 'var(--tg-theme-button-color, #2ea6ff)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #2ea6ff) 85%, #ffffff 15%)' },
-    purple: { accent: '#a855f7', hover: '#c084fc' },
-    pink: { accent: '#ec4899', hover: '#f472b6' },
-    orange: { accent: '#f97316', hover: '#fb923c' },
-    cyan: { accent: '#06b6d4', hover: '#22d3ee' },
+    spotify: { accent: '#a6e3a1', hover: '#b8ebb4' }, // Catppuccin Mocha Green
+    telegram: { accent: 'var(--tg-theme-button-color, #89b4fa)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #89b4fa) 85%, #ffffff 15%)' },
+    purple: { accent: '#cba6f7', hover: '#d7b9fa' }, // Catppuccin Mocha Mauve
+    pink: { accent: '#f38ba8', hover: '#f6a2b9' },   // Catppuccin Mocha Red/Pink
+    orange: { accent: '#fab387', hover: '#fbc4a1' }, // Catppuccin Mocha Peach
+    cyan: { accent: '#94e2d5', hover: '#aae9de' },   // Catppuccin Mocha Teal
 };
 
 const DEFAULT_SETTINGS = {
@@ -249,14 +249,14 @@ function applyTelegramTheme(instant = false) {
 function computeAccentFg(accentKey) {
     let hex = null;
     if (accentKey === 'telegram') {
-        hex = tg.themeParams?.button_color || '#2ea6ff';
+        hex = tg.themeParams?.button_color || '#89b4fa';
     } else {
         hex = (ACCENT_PRESETS[accentKey] || ACCENT_PRESETS.spotify).accent;
     }
     const rgb = parseHexColor(hex);
     if (!rgb) return '#ffffff';
     const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-    return lum >= 185 ? '#0b1116' : '#ffffff';
+    return lum >= 170 ? '#11111b' : '#ffffff';
 }
 
 function applyUserSettings() {
