@@ -2,8 +2,8 @@
     --bg-main: var(--tg-theme-bg-color, #0f0f13);
     --bg-card: var(--tg-theme-secondary-bg-color, #18181f);
     --bg-card-hover: color-mix(in srgb, var(--bg-card) 86%, var(--text-primary) 14%);
-    --accent: #a6e3a1;
-    --accent-hover: #b8ebb4;
+    --accent: #74d4a7;
+    --accent-hover: #8be0b8;
     --accent-fg: #11111b;
     --text-primary: var(--tg-theme-text-color, #ffffff);
     --text-secondary: var(--tg-theme-hint-color, #9ca3af);

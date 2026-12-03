@@ -5,17 +5,32 @@ tg.expand();
 const SETTINGS_STORAGE_KEY = 'spotyboty_settings_v1';
 const LAST_TRACK_STORAGE_KEY = 'spotyboty_last_track_v1';
 
-const ACCENT_PRESETS = {
-    spotify: { accent: '#a6e3a1', hover: '#b8ebb4' }, // Catppuccin Mocha Green
-    telegram: { accent: 'var(--tg-theme-button-color, #89b4fa)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #89b4fa) 85%, #ffffff 15%)' },
-    purple: { accent: '#cba6f7', hover: '#d7b9fa' }, // Catppuccin Mocha Mauve
-    pink: { accent: '#f38ba8', hover: '#f6a2b9' },   // Catppuccin Mocha Red/Pink
-    orange: { accent: '#fab387', hover: '#fbc4a1' }, // Catppuccin Mocha Peach
-    cyan: { accent: '#94e2d5', hover: '#aae9de' },   // Catppuccin Mocha Teal
+const ACCENT_PALETTES = {
+    cool: {
+        spotify: { accent: '#74d4a7', hover: '#8be0b8' }, // Cool Mint
+        telegram: { accent: 'var(--tg-theme-button-color, #89b4fa)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #89b4fa) 85%, #ffffff 15%)' },
+        purple: { accent: '#b4befe', hover: '#c7cfff' },  // Catppuccin Lavender
+        pink: { accent: '#c6a0f6', hover: '#d5b7f9' },    // Catppuccin Cool Mauve
+        orange: { accent: '#74c7ec', hover: '#8dd3f1' },  // Catppuccin Sapphire
+        cyan: { accent: '#89dceb', hover: '#a1e5f0' },    // Catppuccin Sky
+    },
+    warm: {
+        spotify: { accent: '#a6e3a1', hover: '#b8ebb4' }, // Catppuccin Mocha Green
+        telegram: { accent: 'var(--tg-theme-button-color, #89b4fa)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #89b4fa) 85%, #ffffff 15%)' },
+        purple: { accent: '#cba6f7', hover: '#d7b9fa' },  // Catppuccin Mocha Mauve
+        pink: { accent: '#f38ba8', hover: '#f6a2b9' },    // Catppuccin Mocha Rose
+        orange: { accent: '#fab387', hover: '#fbc4a1' },  // Catppuccin Mocha Peach
+        cyan: { accent: '#94e2d5', hover: '#aae9de' },    // Catppuccin Mocha Teal
+    },
 };
+
+function getActiveAccentPresets() {
+    return ACCENT_PALETTES[userSettings.accentTone] || ACCENT_PALETTES.cool;
+}
 
 const DEFAULT_SETTINGS = {
     accent: 'spotify',
+    accentTone: 'cool', // 'cool' | 'warm'
     accentFgMode: 'auto', // 'auto' | 'light' | 'dark'
     fpTheme: 'auto', // 'auto' | 'dark' | 'light'
     sortOrder: 'newest', // 'newest' | 'oldest' | 'title' | 'artist'
@@ -251,11 +266,12 @@ function computeAccentFg(accentKey) {
     const mode = userSettings.accentFgMode || 'auto';
     if (mode === 'light') return '#ffffff';
     if (mode === 'dark') return '#11111b';
+    const presets = getActiveAccentPresets();
     let hex = null;
     if (accentKey === 'telegram') {
         hex = tg.themeParams?.button_color || '#89b4fa';
     } else {
-        hex = (ACCENT_PRESETS[accentKey] || ACCENT_PRESETS.spotify).accent;
+        hex = (presets[accentKey] || presets.spotify).accent;
     }
     const rgb = parseHexColor(hex);
     if (!rgb) return '#ffffff';
@@ -264,10 +280,17 @@ function computeAccentFg(accentKey) {
 }
 
 function applyUserSettings() {
-    const preset = ACCENT_PRESETS[userSettings.accent] || ACCENT_PRESETS.spotify;
+    const presets = getActiveAccentPresets();
+    const preset = presets[userSettings.accent] || presets.spotify;
     document.documentElement.style.setProperty('--accent', preset.accent);
     document.documentElement.style.setProperty('--accent-hover', preset.hover);
     document.documentElement.style.setProperty('--accent-fg', computeAccentFg(userSettings.accent));
+    if (typeof accentPalette !== 'undefined' && accentPalette) {
+        accentPalette.querySelectorAll('.accent-swatch').forEach((btn) => {
+            const p = presets[btn.dataset.accent];
+            if (p) btn.style.setProperty('--swatch', p.accent);
+        });
+    }
     document.body.classList.toggle('no-equalizer', !userSettings.equalizer);
     document.body.classList.toggle('no-ambient-bg', !userSettings.ambientBg);
     document.body.dataset.ambientStyle = userSettings.ambientStyle || 'mesh';

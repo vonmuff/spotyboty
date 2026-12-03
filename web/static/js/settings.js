@@ -256,6 +256,12 @@ function syncSettingsUI() {
     accentPalette.querySelectorAll('.accent-swatch').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.accent === userSettings.accent);
     });
+    const accentToneSegEl = document.getElementById('accentToneSegment');
+    if (accentToneSegEl) {
+        accentToneSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.accentTone === (userSettings.accentTone || 'cool'));
+        });
+    }
     const accentFgSegEl = document.getElementById('accentFgSegment');
     if (accentFgSegEl) {
         accentFgSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
@@ -771,6 +777,19 @@ optHaptic.addEventListener('change', () => {
     saveUserSettings();
     if (userSettings.haptic) haptic('light');
 });
+
+const accentToneSegment = document.getElementById('accentToneSegment');
+if (accentToneSegment) {
+    accentToneSegment.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        userSettings.accentTone = btn.dataset.accentTone || 'cool';
+        saveUserSettings();
+        applyUserSettings();
+        syncSettingsUI();
+        haptic('light');
+    });
+}
 
 const accentFgSegment = document.getElementById('accentFgSegment');
 if (accentFgSegment) {
