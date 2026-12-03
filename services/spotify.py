@@ -1,9 +1,11 @@
+import json
 import logging
 import random
 import re
 from typing import Optional
 
 import aiohttp
+import requests
 import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials
 
@@ -372,14 +374,116 @@ def inspect_spotify_collection_tracks_sync(
             }
     except Exception as e:
         err_str = str(e)
-        logger.warning("Spotify collection inspect failed (%s/%s): %s", kind, item_id, err_str)
+        logger.warning("Spotify API collection inspect failed (%s/%s): %s — trying embed fallback", kind, item_id, err_str)
+        embed_res = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks)
+        if embed_res and not embed_res.get("error"):
+            return embed_res
         if "404" in err_str or "403" in err_str:
             return {
-                "error": "Spotify API ограничил доступ к этому плейлисту (обычно официальные редакционные плейлисты). Попробуй личный публичный плейлист или альбом."
+                "error": "Плейлист приватный или недоступен. Сделай его публичным в Spotify и попробуй снова."
             }
         return {"error": "Не удалось загрузить список треков из Spotify."}
 
     return {"error": "Неподдерживаемый тип ссылки Spotify."}
+
+
+def _inspect_spotify_embed_collection_sync(
+    kind: str,
+    item_id: str,
+    max_tracks: int = 50,
+) -> Optional[dict]:
+    """
+    Резервный парсер публичных плейлистов и альбомов через Spotify Embed (__NEXT_DATA__).
+    Работает даже для редакционных плейлистов Spotify и при ограничениях Dev Mode API.
+    """
+    embed_url = f"https://open.spotify.com/embed/{kind}/{item_id}"
+    try:
+        resp = requests.get(
+            embed_url,
+            timeout=12,
+            headers={
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+        )
+        if resp.status_code != 200:
+            logger.warning("Spotify embed returned HTTP %s for %s/%s", resp.status_code, kind, item_id)
+            return None
+
+        match = re.search(
+            r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+            resp.text,
+            flags=re.S,
+        )
+        if not match:
+            return None
+
+        data = json.loads(match.group(1))
+        entity = (
+            data.get("props", {})
+            .get("pageProps", {})
+            .get("state", {})
+            .get("data", {})
+            .get("entity", {})
+        )
+        if not isinstance(entity, dict):
+            return None
+
+        title = (entity.get("name") or entity.get("title") or "Плейлист Spotify").strip()
+        cover_url = ""
+        sources = (entity.get("coverArt") or {}).get("sources") or []
+        if not sources:
+            sources = (entity.get("visualIdentity") or {}).get("image") or []
+        if sources and isinstance(sources[0], dict):
+            cover_url = sources[0].get("url") or ""
+
+        raw_list = entity.get("trackList") or []
+        tracks: list[dict] = []
+        seen_ids: set[str] = set()
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            uri = str(item.get("uri") or "")
+            tid = uri.split(":")[-1] if ":" in uri else str(item.get("uid") or "").strip()
+            if not tid or tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+            t_title = (item.get("title") or "Без названия").strip()
+            performer = (item.get("subtitle") or "Spotify").strip()
+            performer = performer.replace("\u00a0", " ")
+            if find_blacklisted_artist(performer):
+                continue
+            dur_ms = int(item.get("duration") or 0)
+            dur_sec = dur_ms // 1000
+            tracks.append({
+                "id": tid,
+                "url": f"https://open.spotify.com/track/{tid}",
+                "source": "spotify",
+                "title": t_title,
+                "performer": performer or "Spotify",
+                "duration_sec": dur_sec,
+                "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec else "",
+                "cover_url": cover_url,
+                "thumb_url": cover_url,
+                "isrc": None,
+                "album": title if kind == "album" else None,
+            })
+            if len(tracks) >= max_tracks:
+                break
+
+        if not tracks:
+            return None
+
+        return {
+            "type": kind,
+            "title": title,
+            "cover_url": cover_url,
+            "total_tracks": len(raw_list),
+            "tracks": tracks,
+        }
+    except Exception as e:
+        logger.warning("Spotify embed fallback failed (%s/%s): %s", kind, item_id, e)
+        return None
 
 
 def discover_spotify_tracks_sync(
