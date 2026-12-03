@@ -6,12 +6,12 @@ const SETTINGS_STORAGE_KEY = 'spotyboty_settings_v1';
 const LAST_TRACK_STORAGE_KEY = 'spotyboty_last_track_v1';
 
 const ACCENT_PRESETS = {
-    spotify: { accent: '#38b86b', hover: '#47ca7b' }, // Catppuccin Vivid Green
-    telegram: { accent: 'var(--tg-theme-button-color, #4c8bf5)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #4c8bf5) 85%, #ffffff 15%)' },
-    purple: { accent: '#9b6bf2', hover: '#ad82f6' }, // Catppuccin Vivid Mauve
-    pink: { accent: '#e6456b', hover: '#ee5c7f' },   // Catppuccin Vivid Rose
-    orange: { accent: '#ef7d45', hover: '#f4905e' }, // Catppuccin Vivid Peach
-    cyan: { accent: '#20a89b', hover: '#2fbdb0' },   // Catppuccin Vivid Teal
+    spotify: { accent: '#a6e3a1', hover: '#b8ebb4' }, // Catppuccin Mocha Green
+    telegram: { accent: 'var(--tg-theme-button-color, #89b4fa)', hover: 'color-mix(in srgb, var(--tg-theme-button-color, #89b4fa) 85%, #ffffff 15%)' },
+    purple: { accent: '#cba6f7', hover: '#d7b9fa' }, // Catppuccin Mocha Mauve
+    pink: { accent: '#f38ba8', hover: '#f6a2b9' },   // Catppuccin Mocha Red/Pink
+    orange: { accent: '#fab387', hover: '#fbc4a1' }, // Catppuccin Mocha Peach
+    cyan: { accent: '#94e2d5', hover: '#aae9de' },   // Catppuccin Mocha Teal
 };
 
 const DEFAULT_SETTINGS = {

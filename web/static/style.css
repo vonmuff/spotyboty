@@ -2,9 +2,9 @@
     --bg-main: var(--tg-theme-bg-color, #0f0f13);
     --bg-card: var(--tg-theme-secondary-bg-color, #18181f);
     --bg-card-hover: color-mix(in srgb, var(--bg-card) 86%, var(--text-primary) 14%);
-    --accent: #38b86b;
-    --accent-hover: #47ca7b;
-    --accent-fg: #ffffff;
+    --accent: #a6e3a1;
+    --accent-hover: #b8ebb4;
+    --accent-fg: #11111b;
     --text-primary: var(--tg-theme-text-color, #ffffff);
     --text-secondary: var(--tg-theme-hint-color, #9ca3af);
     --danger: var(--tg-theme-destructive-text-color, #ef4444);
