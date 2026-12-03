@@ -72,11 +72,17 @@ async def _add_track_to_user_library(
     title: str,
     performer: str,
     playlist_id: Optional[int] = None,
+    in_all: bool = True,
 ) -> None:
     await conn.execute(
-        "INSERT OR IGNORE INTO playlist (user_id, file_id, title, performer) VALUES (?, ?, ?, ?)",
-        (user_id, file_id, title, performer),
+        "INSERT OR IGNORE INTO playlist (user_id, file_id, title, performer, in_all) VALUES (?, ?, ?, ?, ?)",
+        (user_id, file_id, title, performer, 1 if in_all else 0),
     )
+    if in_all:
+        await conn.execute(
+            "UPDATE playlist SET in_all = 1 WHERE user_id = ? AND file_id = ? AND in_all = 0",
+            (user_id, file_id),
+        )
     if playlist_id is not None:
         async with conn.execute(
             "SELECT id FROM user_playlists WHERE id = ? AND user_id = ?",
@@ -549,7 +555,13 @@ async def _run_collection_import_job(
                 cached_fid = await find_cached_track(conn, url, f"{performer} - {title}", exact_only=True)
                 if cached_fid:
                     await _add_track_to_user_library(
-                        conn, user_id, cached_fid, title, performer, playlist_id=playlist_id
+                        conn,
+                        user_id,
+                        cached_fid,
+                        title,
+                        performer,
+                        playlist_id=playlist_id,
+                        in_all=(playlist_id is None),
                     )
                     await conn.commit()
                     added += 1
@@ -628,7 +640,13 @@ async def _run_collection_import_job(
                                 (file_id, lufs),
                             )
                         await _add_track_to_user_library(
-                            conn, user_id, file_id, saved_title, saved_perf, playlist_id=playlist_id
+                            conn,
+                            user_id,
+                            file_id,
+                            saved_title,
+                            saved_perf,
+                            playlist_id=playlist_id,
+                            in_all=(playlist_id is None),
                         )
                         await conn.commit()
 

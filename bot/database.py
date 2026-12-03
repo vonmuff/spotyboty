@@ -108,6 +108,11 @@ async def init_db():
             except aiosqlite.OperationalError:
                 pass
 
+        try:
+            await conn.execute("ALTER TABLE playlist ADD COLUMN in_all INTEGER NOT NULL DEFAULT 1")
+        except aiosqlite.OperationalError:
+            pass
+
         await _migrate_jsonl_logs(conn)
         await conn.commit()
 

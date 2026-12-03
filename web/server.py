@@ -442,7 +442,8 @@ async def get_playlist(request):
                    COALESCE(p.title, t.title),
                    COALESCE(p.performer, t.performer),
                    t.url,
-                   m.loudness_lufs
+                   m.loudness_lufs,
+                   COALESCE(p.in_all, 1)
             FROM playlist p
             LEFT JOIN tracks t ON p.file_id = t.file_id
             LEFT JOIN track_audio_meta m ON p.file_id = m.file_id
@@ -452,7 +453,7 @@ async def get_playlist(request):
             rows = await cursor.fetchall()
 
     tracks = []
-    for row_id, file_id, title, performer, raw_url, loudness_lufs in rows:
+    for row_id, file_id, title, performer, raw_url, loudness_lufs, in_all in rows:
         # Если у трека еще нет нормального названия, запускаем фоновую задачу, не задерживая ответ
         if not title or "spotify.com" in title.lower() or title == "Трек из Spotify":
             schedule_metadata_resolution(file_id)
@@ -486,6 +487,7 @@ async def get_playlist(request):
             "stream_url": f"/api/stream?{signed_query}",
             "cover_url": f"/api/cover?{signed_query}",
             "loudness_lufs": loudness_lufs,
+            "in_all": bool(in_all),
         })
         
     return web.json_response({'tracks': tracks})
@@ -800,6 +802,21 @@ async def delete_user_playlist(request):
 
         await conn.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pl_id,))
         await conn.execute("DELETE FROM user_playlists WHERE id = ? AND user_id = ?", (pl_id, user_id))
+        # Подчищаем эксклюзивные треки (in_all = 0), которые больше не принадлежат ни одному плейлисту
+        await conn.execute(
+            """
+            DELETE FROM playlist
+            WHERE user_id = ?
+              AND COALESCE(in_all, 1) = 0
+              AND file_id NOT IN (
+                  SELECT pi.file_id
+                  FROM playlist_items pi
+                  JOIN user_playlists up ON up.id = pi.playlist_id
+                  WHERE up.user_id = ?
+              )
+            """,
+            (user_id, user_id),
+        )
         await conn.commit()
 
     return web.json_response({'status': 'deleted'})

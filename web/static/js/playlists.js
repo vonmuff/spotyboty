@@ -104,7 +104,7 @@ function getActiveCustomPlaylist() {
 
 function getTracksForActivePlaylist() {
     const pl = getActiveCustomPlaylist();
-    if (!pl) return allTracks;
+    if (!pl) return allTracks.filter(t => t.in_all !== false);
     const byId = new Map(allTracks.map(t => [t.file_id, t]));
     return pl.track_ids.map(fid => byId.get(fid)).filter(Boolean);
 }
@@ -112,11 +112,12 @@ function getTracksForActivePlaylist() {
 function renderPlaylistTabs() {
     playlistTabs.innerHTML = '';
 
+    const allTabCount = allTracks.filter(t => t.in_all !== false).length;
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
     allBtn.className = `pl-tab ${activePlaylistId === 'all' ? 'active' : ''}`;
     allBtn.dataset.plId = 'all';
-    allBtn.innerHTML = `Все <span class="pl-tab-count">${allTracks.length}</span>`;
+    allBtn.innerHTML = `Все <span class="pl-tab-count">${allTabCount}</span>`;
     allBtn.addEventListener('click', () => selectPlaylistTab('all'));
     playlistTabs.appendChild(allBtn);
 
