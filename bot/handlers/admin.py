@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
+import aiohttp
 import aiosqlite
 from aiogram import F, Router, types
 from aiogram.filters import Command
@@ -31,6 +32,8 @@ from services.spotify import (
     inspect_spotify_metadata_sync,
     normalize_query,
     parse_external_media_url,
+    parse_spotify_url,
+    search_spotify_sync,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,6 +100,135 @@ async def cmd_stats(message: types.Message):
         f"📅 Активных юзеров (30 дней): <code>{monthly_users}</code>\n"
         f"📈 Всего запросов: <code>{total_requests}</code>\n"
         f"🚫 Блокировок (блэклист): <code>{blocks}</code>",
+        parse_mode="HTML",
+    )
+
+
+@router.message(Command("fixcovers"))
+async def cmd_fixcovers(message: types.Message):
+    """Перезагружает индивидуальные обложки для треков существующего плейлиста без перекачивания аудио."""
+    if message.from_user.id != ADMIN_ID:
+        return
+
+    parts = (message.text or "").split(maxsplit=1)
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        async with conn.execute(
+            """
+            SELECT up.id, up.name, COUNT(pi.file_id)
+            FROM user_playlists up
+            LEFT JOIN playlist_items pi ON pi.playlist_id = up.id
+            WHERE up.user_id = ?
+            GROUP BY up.id
+            ORDER BY up.position ASC, up.id ASC
+            """,
+            (message.from_user.id,),
+        ) as cur:
+            playlists = await cur.fetchall()
+
+        if not arg:
+            if not playlists:
+                await message.answer("У тебя пока нет пользовательских плейлистов.")
+                return
+            lines = [f"• <code>{pid}</code> — {name} ({cnt} треков)" for pid, name, cnt in playlists]
+            await message.answer(
+                "🖼 <b>Обновление обложек плейлиста</b>\n\n"
+                "Укажи ID или название плейлиста:\n"
+                "<code>/fixcovers &lt;id или название&gt;</code>\n\n"
+                "Твои плейлисты:\n" + "\n".join(lines),
+                parse_mode="HTML",
+            )
+            return
+
+        target_pl = None
+        if arg.isdigit():
+            pid_num = int(arg)
+            target_pl = next((p for p in playlists if p[0] == pid_num), None)
+        if target_pl is None:
+            low = arg.lower()
+            target_pl = next((p for p in playlists if low in (p[1] or "").lower()), None)
+
+        if target_pl is None:
+            await message.answer(f"❌ Плейлист «{arg}» не найден. Вызови <code>/fixcovers</code> без аргументов, чтобы увидеть список.", parse_mode="HTML")
+            return
+
+        pl_id, pl_name, _ = target_pl
+        async with conn.execute(
+            """
+            SELECT pi.file_id,
+                   COALESCE(p.title, t.title, '') AS title,
+                   COALESCE(p.performer, t.performer, '') AS performer,
+                   (SELECT tr.url FROM tracks tr WHERE tr.file_id = pi.file_id LIMIT 1) AS url
+            FROM playlist_items pi
+            LEFT JOIN playlist p ON p.user_id = ? AND p.file_id = pi.file_id
+            LEFT JOIN tracks t ON t.file_id = pi.file_id
+            WHERE pi.playlist_id = ?
+            GROUP BY pi.file_id
+            ORDER BY pi.position ASC, pi.added_at ASC
+            """,
+            (message.from_user.id, pl_id),
+        ) as cur:
+            rows = await cur.fetchall()
+
+    if not rows:
+        await message.answer(f"В плейлисте «{pl_name}» нет треков.")
+        return
+
+    status_msg = await message.answer(f"🖼 Обновляю обложки для «{pl_name}» (0/{len(rows)})...")
+    updated = 0
+    failed = 0
+
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as http_sess:
+        for idx, (file_id, title, performer, url) in enumerate(rows, start=1):
+            cover_url: Optional[str] = None
+            sp_parsed = parse_spotify_url(url or "")
+            try:
+                if sp_parsed and sp_parsed[0] == "track":
+                    meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
+                    if meta and meta.get("cover_url"):
+                        cover_url = meta["cover_url"]
+                    if not cover_url:
+                        async with http_sess.get(
+                            "https://open.spotify.com/oembed",
+                            params={"url": f"https://open.spotify.com/track/{sp_parsed[1]}"},
+                        ) as resp:
+                            if resp.status == 200:
+                                data = await resp.json()
+                                cover_url = data.get("thumbnail_url")
+                elif title:
+                    q = f"{performer} {title}".strip()
+                    res = await asyncio.to_thread(search_spotify_sync, q, 1, 0)
+                    if res and res[0].get("cover_url"):
+                        cover_url = res[0]["cover_url"]
+
+                if cover_url:
+                    cover_bytes = await download_cover_bytes(cover_url)
+                    if cover_bytes:
+                        save_cover_to_cache(file_id, cover_bytes)
+                        updated += 1
+                    else:
+                        failed += 1
+                else:
+                    failed += 1
+            except Exception as e:
+                logger.warning("fixcovers failed for %s (%s - %s): %s", file_id, performer, title, e)
+                failed += 1
+
+            if idx % 5 == 0 or idx == len(rows):
+                try:
+                    await status_msg.edit_text(
+                        f"🖼 Обновляю обложки для «{pl_name}» ({idx}/{len(rows)})...\n"
+                        f"✅ Обновлено: {updated} · ⚠️ Пропущено: {failed}"
+                    )
+                except Exception:
+                    pass
+
+    await status_msg.edit_text(
+        f"✅ Готово для «{pl_name}»!\n"
+        f"Обновлено обложек: <b>{updated}</b> из {len(rows)}"
+        + (f" (пропущено: {failed})" if failed else "")
+        + "\n\nЧтобы увидеть новые обложки в Mini App, перезапусти приложение или очисти кэш обложек.",
         parse_mode="HTML",
     )
 

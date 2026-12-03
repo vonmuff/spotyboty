@@ -14,7 +14,10 @@ from ytmusicapi import YTMusic
 
 from bot.config import COVERS_DIR, DATA_DIR
 from services.alerts import check_ytdlp_error_for_cookies
-from services.cache import write_optimized_cover
+from services.cache import (
+    remove_cached_cover_thumbs,
+    write_optimized_cover,
+)
 
 logger = logging.getLogger(__name__)
 YTDLP_CACHE_DIR = os.path.join(DATA_DIR, "ytdlp_cache")
@@ -602,5 +605,6 @@ def save_cover_to_cache(file_id: str, cover_bytes: Optional[bytes]) -> None:
         safe_hash = hashlib.md5(file_id.encode("utf-8")).hexdigest()
         cover_path = os.path.join(COVERS_DIR, f"{safe_hash}.jpg")
         write_optimized_cover(cover_path, cover_bytes)
+        remove_cached_cover_thumbs(file_id)
     except OSError as e:
         logger.warning("Failed to save cover cache for %s: %s", file_id, e)

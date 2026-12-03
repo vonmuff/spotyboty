@@ -159,6 +159,22 @@ def alias_cached_cover(src_file_id: str, dst_file_id: str) -> bool:
         return False
 
 
+def remove_cached_cover_thumbs(file_id: str) -> None:
+    """Удаляет сгенерированные media_go миниатюры обложки (128/256 webp/jpg)."""
+    if not file_id:
+        return
+    safe_hash = hashlib.md5(file_id.encode("utf-8")).hexdigest()
+    thumbs_dir = os.path.join(COVERS_DIR, "thumbs")
+    for size in (128, 256):
+        for ext in ("webp", "jpg"):
+            thumb_path = os.path.join(thumbs_dir, f"{safe_hash}_{size}.{ext}")
+            if os.path.isfile(thumb_path):
+                try:
+                    os.unlink(thumb_path)
+                except OSError:
+                    pass
+
+
 def remove_cached_cover(file_id: str) -> None:
     if not file_id:
         return
@@ -169,6 +185,7 @@ def remove_cached_cover(file_id: str) -> None:
             os.unlink(cover_path)
         except OSError:
             pass
+    remove_cached_cover_thumbs(file_id)
 
 
 async def find_cached_track(
