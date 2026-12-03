@@ -4,6 +4,7 @@
     --bg-card-hover: color-mix(in srgb, var(--bg-card) 86%, var(--text-primary) 14%);
     --accent: #1db954;
     --accent-hover: #1ed760;
+    --accent-fg: #0b1116;
     --text-primary: var(--tg-theme-text-color, #ffffff);
     --text-secondary: var(--tg-theme-hint-color, #9ca3af);
     --danger: var(--tg-theme-destructive-text-color, #ef4444);
@@ -275,7 +276,7 @@ body.is-desktop .desktop-search-wrap .search-box {
 .pl-tab.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg);
 }
 
 .pl-tab-count {
@@ -351,7 +352,7 @@ body.is-desktop .desktop-search-wrap .search-box {
     border-radius: 99px;
     border: none;
     background: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg);
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
@@ -395,7 +396,7 @@ body.is-desktop .desktop-search-wrap .search-box {
     border-radius: 13px;
     border: none;
     background: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg);
     font-size: 15px;
     font-weight: 700;
     cursor: pointer;
@@ -450,7 +451,7 @@ body.is-desktop .desktop-search-wrap .search-box {
 .picker-row.selected .picker-check {
     background: var(--accent);
     border-color: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg);
 }
 
 .picker-info {
@@ -1160,7 +1161,7 @@ body.has-player .undo-toast {
 
 .ctrl-btn.play-pause {
     background: var(--accent);
-    color: #000;
+    color: var(--accent-fg);
     width: 40px;
     height: 40px;
 }
@@ -1977,7 +1978,7 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
     width: 66px;
     height: 66px;
     background: var(--accent);
-    color: #000;
+    color: var(--accent-fg);
     box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 42%, transparent);
     transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.3s ease;
 }
@@ -2460,7 +2461,7 @@ body.settings-open {
 
 .seg-btn.active {
     background: var(--accent);
-    color: #ffffff;
+    color: var(--accent-fg);
 }
 
 .settings-list {
@@ -2887,7 +2888,7 @@ body.settings-open {
     font-size: 12px;
     font-weight: 700;
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-fg);
     cursor: pointer;
 }
 
@@ -2906,7 +2907,7 @@ body.settings-open {
     font-size: 15px;
     font-weight: 700;
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-fg);
     cursor: pointer;
 }
 
@@ -2993,7 +2994,7 @@ body.settings-open {
 
 .room-chip-btn.primary {
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-fg);
 }
 
 .room-control-row {
@@ -3295,7 +3296,7 @@ body.is-offline .track-item.offline-unavailable {
     padding: 3px 7px;
     border-radius: 6px;
     background: var(--accent);
-    color: #0b1116;
+    color: var(--accent-fg);
     font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -3561,7 +3562,7 @@ body.reduced-motion .discover-card-enter {
     border-radius: 999px;
     border: none;
     background: var(--accent);
-    color: #0b1116;
+    color: var(--accent-fg);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;

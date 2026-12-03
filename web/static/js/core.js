@@ -235,6 +235,9 @@ function applyTelegramTheme(instant = false) {
     const fpTheme = getEffectiveFullPlayerTheme();
     document.documentElement.dataset.theme = scheme;
     document.documentElement.dataset.fpTheme = fpTheme;
+    if (typeof computeAccentFg === 'function') {
+        document.documentElement.style.setProperty('--accent-fg', computeAccentFg(userSettings.accent));
+    }
     const bgColor = tg.themeParams?.bg_color || (scheme === 'light' ? '#ffffff' : '#0f0f13');
     const targetColor = isFullPlayerOpen
         ? (fpTheme === 'light' ? '#ffffff' : '#0f0f13')
@@ -242,10 +245,24 @@ function applyTelegramTheme(instant = false) {
     setTelegramHeaderColorSmooth(targetColor, instant);
 }
 
+function computeAccentFg(accentKey) {
+    let hex = null;
+    if (accentKey === 'telegram') {
+        hex = tg.themeParams?.button_color || '#2ea6ff';
+    } else {
+        hex = (ACCENT_PRESETS[accentKey] || ACCENT_PRESETS.spotify).accent;
+    }
+    const rgb = parseHexColor(hex);
+    if (!rgb) return '#0b1116';
+    const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    return lum >= 138 ? '#0b1116' : '#ffffff';
+}
+
 function applyUserSettings() {
     const preset = ACCENT_PRESETS[userSettings.accent] || ACCENT_PRESETS.spotify;
     document.documentElement.style.setProperty('--accent', preset.accent);
     document.documentElement.style.setProperty('--accent-hover', preset.hover);
+    document.documentElement.style.setProperty('--accent-fg', computeAccentFg(userSettings.accent));
     document.body.classList.toggle('no-equalizer', !userSettings.equalizer);
     document.body.classList.toggle('no-ambient-bg', !userSettings.ambientBg);
     document.body.dataset.ambientStyle = userSettings.ambientStyle || 'mesh';
