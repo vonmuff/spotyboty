@@ -222,7 +222,7 @@
     </button>
 
     <div id="settingsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="settingsSheet" class="settings-sheet" role="dialog" aria-modal="true" aria-label="Настройки">
+        <div id="settingsSheet" class="settings-sheet settings-main-sheet" role="dialog" aria-modal="true" aria-label="Настройки">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:12px;">
                 <h2>Настройки</h2>
@@ -238,6 +238,7 @@
                 <button class="seg-btn" data-settings-tab="system" type="button" role="tab">Система</button>
             </div>
 
+            <div id="settingsBody" class="settings-body">
             <div class="settings-tab-panel active" data-settings-panel="player">
                 <div class="settings-section">
                     <div class="settings-label-row">
@@ -544,6 +545,7 @@
                 </div>
 
                 <button id="settingsResetBtn" class="settings-reset-btn" type="button">Сбросить настройки</button>
+            </div>
             </div>
         </div>
     </div>

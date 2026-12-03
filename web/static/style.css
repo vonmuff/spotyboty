@@ -3648,8 +3648,31 @@ body.reduced-motion .discover-card-enter {
 }
 
 /* ===== Clean Native Settings Tabs & Borderless Grouped Cards ===== */
+.settings-main-sheet {
+    height: min(82vh, 620px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
 .settings-tabs {
-    margin-bottom: 16px;
+    margin-bottom: 14px;
+    flex-shrink: 0;
+}
+
+.settings-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 8px;
+}
+
+.settings-body::-webkit-scrollbar {
+    display: none;
 }
 
 .settings-tab-panel {
@@ -3658,6 +3681,22 @@ body.reduced-motion .discover-card-enter {
 
 .settings-tab-panel.active {
     display: block;
+    animation: settingsTabIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes settingsTabIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+body.reduced-motion .settings-tab-panel.active {
+    animation: none;
 }
 
 .settings-sheet .segmented-control,

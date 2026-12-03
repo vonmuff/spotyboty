@@ -318,18 +318,22 @@ settingsBackdrop.addEventListener('click', (e) => {
 });
 
 const settingsTabsEl = document.getElementById('settingsTabs');
+const settingsBodyEl = document.getElementById('settingsBody');
+const getSettingsScrollEl = () => settingsBodyEl || settingsSheet;
+
 if (settingsTabsEl) {
     settingsTabsEl.addEventListener('click', (e) => {
         const btn = e.target.closest('.seg-btn');
         if (!btn || !btn.dataset.settingsTab) return;
         const targetTab = btn.dataset.settingsTab;
+        if (btn.classList.contains('active')) return;
         settingsTabsEl.querySelectorAll('.seg-btn').forEach((b) => {
             b.classList.toggle('active', b === btn);
         });
         settingsSheet.querySelectorAll('.settings-tab-panel').forEach((panel) => {
             panel.classList.toggle('active', panel.dataset.settingsPanel === targetTab);
         });
-        settingsSheet.scrollTop = 0;
+        getSettingsScrollEl().scrollTop = 0;
         haptic('light');
     });
 }
@@ -352,7 +356,8 @@ function renderSettingsSwipeFrame() {
 settingsSheet.addEventListener('touchstart', (e) => {
     if (!isSettingsOpen || e.touches.length !== 1) return;
     if (e.target && e.target.closest && e.target.closest('input[type="range"], .eq-graph-wrap')) return;
-    if (settingsSheet.scrollTop > 0) return;
+    const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle, .settings-tabs'));
+    if (!onHeaderOrHandle && getSettingsScrollEl().scrollTop > 0) return;
     stSwipeStartY = e.touches[0].clientY;
     stSwipeStartTime = Date.now();
     stSwipeDeltaY = 0;
@@ -368,7 +373,8 @@ settingsSheet.addEventListener('touchmove', (e) => {
             if (dy < -8) stSwipeActive = false;
             return;
         }
-        if (settingsSheet.scrollTop > 0) {
+        const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle, .settings-tabs'));
+        if (!onHeaderOrHandle && getSettingsScrollEl().scrollTop > 0) {
             stSwipeActive = false;
             return;
         }
@@ -436,7 +442,7 @@ let settingsWheelAccumY = 0;
 let settingsWheelResetTimer = null;
 let settingsLastScrollAt = 0;
 
-settingsSheet.addEventListener('scroll', () => {
+getSettingsScrollEl().addEventListener('scroll', () => {
     settingsLastScrollAt = Date.now();
     settingsWheelAccumY = 0;
 }, { passive: true });
@@ -451,15 +457,19 @@ settingsBackdrop.addEventListener('wheel', (e) => {
     if (absY < 4 || absY <= absX * 1.35) return;
 
     const { isTouchpad, isDown } = getWheelGesture(e);
-    const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle'));
-    const canScroll = settingsSheet.scrollHeight > settingsSheet.clientHeight + 2;
+    const onHeaderOrHandle = Boolean(e.target.closest('.settings-header, .settings-handle, .settings-tabs'));
+    const scrollEl = getSettingsScrollEl();
+    const canScroll = scrollEl.scrollHeight > scrollEl.clientHeight + 2;
     const atEdge = isTouchpad
-        ? (settingsSheet.scrollTop <= 1)
-        : (settingsSheet.scrollTop + settingsSheet.clientHeight >= settingsSheet.scrollHeight - 2);
+        ? (scrollEl.scrollTop <= 1)
+        : (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2);
 
     // Закрываем свайпом ВНИЗ на тачпаде или колёсиком ВНИЗ на мышке
     if (!isDown) {
         settingsWheelAccumY = 0;
+        if (!insideSheet || onHeaderOrHandle || !canScroll) {
+            if (e.cancelable) e.preventDefault();
+        }
         return;
     }
     if (insideSheet && !onHeaderOrHandle && canScroll && (!atEdge || (Date.now() - settingsLastScrollAt) < 380)) {
