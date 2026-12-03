@@ -150,9 +150,9 @@ function getDiscoverButtonMeta(item) {
         return { label: '▶ Слушать', cls: 'done', disabled: false, fileId: item.file_id };
     }
     if (item.cached) {
-        return { label: '⚡️ Добавить', cls: 'cached', disabled: false, fileId: item.file_id };
+        return { label: 'Добавить', cls: 'cached', disabled: false, fileId: item.file_id };
     }
-    return { label: '⬇ Скачать', cls: '', disabled: false, fileId: null };
+    return { label: 'Скачать', cls: '', disabled: false, fileId: null };
 }
 
 function renderDiscoverResults() {
@@ -182,7 +182,7 @@ function renderDiscoverResults() {
         const info = document.createElement('div');
         info.className = 'discover-info';
         const durPart = item.duration ? ` · ${item.duration}` : '';
-        const cacheTag = item.cached ? ' ⚡️' : '';
+        const cacheTag = item.cached ? ' · кэш' : '';
         info.innerHTML = `
             <div class="discover-title">${escapeHtml(item.title || 'Без названия')}</div>
             <div class="discover-sub">${escapeHtml(item.performer || 'Spotify')}${escapeHtml(durPart)}${cacheTag}</div>
@@ -284,7 +284,7 @@ async function handleDiscoverAction(item) {
         jobId: null,
         status: 'running',
         stage: 'queued',
-        text: item.cached ? '⚡️ Добавляю...' : '⏳ В очереди...',
+        text: item.cached ? 'Добавляю...' : 'В очереди...',
         title: item.title,
         performer: item.performer,
     });
@@ -331,7 +331,7 @@ async function handleDiscoverAction(item) {
                 refreshPlaylistSilently(data.file_id || null, true);
             }
         } else if (data.job_id) {
-            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', stage: 'queued', text: '⏳ В очереди...', title: item.title, performer: item.performer });
+            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', stage: 'queued', text: 'В очереди...', title: item.title, performer: item.performer });
             updateDiscoverCardByUrl(item.url);
             renderDownloadBanner();
             scheduleDiscoverStatusPoll();
@@ -355,7 +355,7 @@ async function runDiscoverSearch(rawQuery) {
 
     const seq = ++discoverSearchSeq;
     if (discoverResults) {
-        discoverResults.innerHTML = '<div class="discover-empty">🔎 Ищу треки...</div>';
+        discoverResults.innerHTML = '<div class="discover-empty">Поиск...</div>';
     }
 
     try {

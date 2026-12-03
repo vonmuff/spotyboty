@@ -427,7 +427,7 @@ async function sendToChat(fileId) {
             headers: authHeaders()
         });
         if (res.ok && tg.showPopup) {
-            tg.showPopup({ message: 'Трек отправлен в чат с ботом! 🎧' });
+            tg.showPopup({ message: 'Трек отправлен в чат с ботом' });
         }
     } catch (e) {}
 }

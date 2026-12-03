@@ -25,8 +25,8 @@ function setOfflineMode(flag) {
     if (offlineBannerText) {
         const count = offlineAudioIds.size;
         offlineBannerText.textContent = count > 0
-            ? `✈️ Оффлайн-режим · доступно треков: ${count}`
-            : '✈️ Оффлайн-режим · нет скачанных треков';
+            ? `Оффлайн-режим · доступно треков: ${count}`
+            : 'Оффлайн-режим · нет скачанных треков';
     }
 }
 

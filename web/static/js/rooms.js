@@ -182,7 +182,7 @@ function renderRoomUI() {
             roomMembersList.innerHTML = members.map(m => {
                 const isHost = m.user_id === roomState.hostId;
                 const isMe = m.user_id === roomState.myUserId;
-                const badge = isHost ? '👑 Хост' : (isMe ? 'Вы' : 'Слушает');
+                const badge = isHost ? 'Хост' : (isMe ? 'Вы' : 'Слушает');
                 return `<div class="room-member-item"><span>${escapeHtml(m.name)}${isMe && isHost ? ' (вы)' : ''}</span><span class="room-member-role">${badge}</span></div>`;
             }).join('');
         }

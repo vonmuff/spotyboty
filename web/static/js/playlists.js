@@ -116,7 +116,7 @@ function renderPlaylistTabs() {
     allBtn.type = 'button';
     allBtn.className = `pl-tab ${activePlaylistId === 'all' ? 'active' : ''}`;
     allBtn.dataset.plId = 'all';
-    allBtn.innerHTML = `🎵 Все <span class="pl-tab-count">${allTracks.length}</span>`;
+    allBtn.innerHTML = `Все <span class="pl-tab-count">${allTracks.length}</span>`;
     allBtn.addEventListener('click', () => selectPlaylistTab('all'));
     playlistTabs.appendChild(allBtn);
 
@@ -1019,7 +1019,7 @@ async function loadPlaylist() {
             renderTracks({ animateEntrance: true });
             restoreLastTrackIfEnabled();
         } else {
-            trackListEl.innerHTML = `<div class="empty-state">Нет подключения к интернету и нет сохранённых оффлайн-треков ✈️</div>`;
+            trackListEl.innerHTML = `<div class="empty-state">Нет подключения к интернету и нет сохранённых оффлайн-треков</div>`;
         }
     }
 }
@@ -1117,14 +1117,14 @@ function renderTracks(options = {}) {
         if (activePl && !searchInput.value.trim()) {
             trackListEl.innerHTML = `
                 <div class="empty-state">
-                    <div>В плейлисте «${escapeHtml(activePl.name)}» пока пусто 🎧</div>
-                    <button id="emptyAddTracksBtn" class="empty-cta-btn" type="button">➕ Добавить треки</button>
+                    <div>В плейлисте «${escapeHtml(activePl.name)}» пока пусто</div>
+                    <button id="emptyAddTracksBtn" class="empty-cta-btn" type="button">Добавить треки</button>
                 </div>
             `;
             const emptyBtn = document.getElementById('emptyAddTracksBtn');
             if (emptyBtn) emptyBtn.addEventListener('click', openAddTracksModal);
         } else {
-            trackListEl.innerHTML = `<div class="empty-state">Плейлист пуст 🎧</div>`;
+            trackListEl.innerHTML = `<div class="empty-state">Плейлист пуст</div>`;
         }
         return;
     }
@@ -1164,8 +1164,8 @@ function renderTracks(options = {}) {
 
         wrap.innerHTML = `
             <div class="swipe-bg" aria-hidden="true">
-                <div class="swipe-action swipe-action-left">📂 В плейлист</div>
-                <div class="swipe-action swipe-action-right">🗑 ${deleteSwipeLabel}</div>
+                <div class="swipe-action swipe-action-left">В плейлист</div>
+                <div class="swipe-action swipe-action-right">${deleteSwipeLabel}</div>
             </div>
             <div class="track-item ${isCurrent ? 'active' : ''} ${unavailableClass}" data-file-id="${escapeHtml(track.file_id)}">
                 ${dragHandleHtml}
