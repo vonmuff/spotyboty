@@ -69,6 +69,9 @@ function openRoomModal() {
         roomSheet.style.transform = '';
         roomSheet.classList.remove('dragging');
     }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+    }
     roomBackdrop.classList.add('open');
     roomBackdrop.setAttribute('aria-hidden', 'false');
     document.body.classList.add('settings-open');

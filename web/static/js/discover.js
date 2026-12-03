@@ -108,11 +108,11 @@ function openDiscoverModal() {
     document.body.classList.add('settings-open');
     discoverBackdrop.classList.add('open');
     discoverBackdrop.setAttribute('aria-hidden', 'false');
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+    }
     haptic('light');
     if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
-    setTimeout(() => {
-        if (isDiscoverOpen && discoverInput) discoverInput.focus();
-    }, 180);
 }
 
 function closeDiscoverModal() {
