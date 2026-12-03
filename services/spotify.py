@@ -2,6 +2,7 @@ import json
 import logging
 import random
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import aiohttp
@@ -463,8 +464,8 @@ def _inspect_spotify_embed_collection_sync(
                 "performer": performer or "Spotify",
                 "duration_sec": dur_sec,
                 "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec else "",
-                "cover_url": cover_url,
-                "thumb_url": cover_url,
+                "cover_url": cover_url if kind == "album" else "",
+                "thumb_url": cover_url if kind == "album" else "",
                 "isrc": None,
                 "album": title if kind == "album" else None,
             })
@@ -473,6 +474,9 @@ def _inspect_spotify_embed_collection_sync(
 
         if not tracks:
             return None
+
+        if kind == "playlist":
+            _enrich_embed_playlist_tracks_sync(tracks)
 
         return {
             "type": kind,
@@ -484,6 +488,76 @@ def _inspect_spotify_embed_collection_sync(
     except Exception as e:
         logger.warning("Spotify embed fallback failed (%s/%s): %s", kind, item_id, e)
         return None
+
+
+def _enrich_embed_playlist_tracks_sync(tracks: list[dict]) -> None:
+    """
+    Догружает индивидуальные обложки (и ISRC/альбом, если доступен API) для треков плейлиста,
+    полученных через Spotify Embed (где у элементов trackList нет собственных обложек).
+    """
+    if not tracks:
+        return
+
+    by_id = {t["id"]: t for t in tracks if t.get("id")}
+    tids = list(by_id.keys())
+
+    # 1. Пробуем быстрый батч через Spotipy (1 запрос до 50 треков)
+    try:
+        sp = get_spotify_client()
+        for start in range(0, len(tids), 50):
+            batch_ids = tids[start : start + 50]
+            resp = sp.tracks(batch_ids) or {}
+            for item in resp.get("tracks") or []:
+                if not isinstance(item, dict):
+                    continue
+                tid = item.get("id")
+                target = by_id.get(tid)
+                if not target:
+                    continue
+                c_url, t_url = extract_spotify_covers(item)
+                if c_url:
+                    target["cover_url"] = c_url
+                    target["thumb_url"] = t_url or c_url
+                isrc = (item.get("external_ids") or {}).get("isrc")
+                if isrc:
+                    target["isrc"] = isrc
+                album_name = (item.get("album") or {}).get("name")
+                if album_name:
+                    target["album"] = album_name
+    except Exception as e:
+        logger.info("Spotify batch tracks enrich skipped (%s) — using oEmbed covers", e)
+
+    # 2. Для оставшихся без обложки — параллельный публичный Spotify oEmbed (без ограничений Dev Mode)
+    missing = [t for t in tracks if not t.get("cover_url") and t.get("id")]
+    if not missing:
+        return
+
+    session = requests.Session()
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+    })
+
+    def _fetch_oembed_cover(track: dict) -> None:
+        tid = track["id"]
+        try:
+            r = session.get(
+                "https://open.spotify.com/oembed",
+                params={"url": f"https://open.spotify.com/track/{tid}"},
+                timeout=4,
+            )
+            if r.status_code == 200:
+                thumb = (r.json() or {}).get("thumbnail_url") or ""
+                if thumb:
+                    track["cover_url"] = thumb
+                    track["thumb_url"] = thumb
+        except Exception:
+            pass
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(_fetch_oembed_cover, missing))
+    finally:
+        session.close()
 
 
 def discover_spotify_tracks_sync(

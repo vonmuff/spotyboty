@@ -138,6 +138,16 @@ async def _run_discover_download_job(
                     loop.call_soon_threadsafe(emit_progress, st, stage_text)
 
                 emit_progress("searching", "🔎 Ищу трек...")
+                if source == "spotify" and (not cover_url or not isrc):
+                    try:
+                        sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
+                        if sp_meta and sp_meta.get("type") == "track":
+                            cover_url = sp_meta.get("cover_url") or cover_url
+                            thumb_url = sp_meta.get("thumb_url") or thumb_url or cover_url
+                            isrc = sp_meta.get("isrc") or isrc
+                            album = sp_meta.get("album") or album
+                    except Exception:
+                        pass
                 cookies_path = get_cookies_path()
                 if source in ("youtube", "soundcloud"):
                     dl_coro = asyncio.to_thread(
@@ -572,6 +582,16 @@ async def _run_collection_import_job(
 
             # 2. Скачивание нового трека под семафором (по 1 треку, без перегрузки B1s)
             async with DOWNLOAD_SEMAPHORE:
+                if (not cover_url or not isrc) and parse_spotify_url(url):
+                    try:
+                        sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
+                        if sp_meta and sp_meta.get("type") == "track":
+                            cover_url = sp_meta.get("cover_url") or cover_url
+                            thumb_url = sp_meta.get("thumb_url") or thumb_url or cover_url
+                            isrc = sp_meta.get("isrc") or isrc
+                            album = sp_meta.get("album") or album
+                    except Exception:
+                        pass
                 with tempfile.TemporaryDirectory() as temp_dir:
                     audio_path, cover_bytes, thumb_bytes = await asyncio.wait_for(
                         asyncio.gather(
