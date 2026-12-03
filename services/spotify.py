@@ -260,6 +260,128 @@ def inspect_spotify_metadata_sync(query: str) -> Optional[dict]:
     return None
 
 
+def inspect_spotify_collection_tracks_sync(
+    kind: str,
+    item_id: str,
+    max_tracks: int = 50,
+) -> dict:
+    """
+    Возвращает метаданные и список треков плейлиста или альбома Spotify (до max_tracks).
+    При 403/404 от Spotify Dev Mode (редакционные плейлисты) возвращает понятное поле error.
+    """
+    sp = get_spotify_client()
+    tracks: list[dict] = []
+    seen_ids: set[str] = set()
+
+    try:
+        if kind == "playlist":
+            meta = sp.playlist(item_id, fields="name,images,tracks(total)")
+            title = (meta.get("name") or "Плейлист Spotify").strip()
+            images = meta.get("images") or []
+            cover_url = images[0].get("url", "") if images else ""
+            total_tracks = int((meta.get("tracks") or {}).get("total") or 0)
+
+            offset = 0
+            while len(tracks) < max_tracks:
+                page = sp.playlist_items(
+                    item_id,
+                    limit=min(50, max_tracks - len(tracks)),
+                    offset=offset,
+                    fields="items(track(id,name,duration_ms,external_ids,album(name,images),artists(name))),next",
+                )
+                items = page.get("items") or []
+                if not items:
+                    break
+                for entry in items:
+                    item = (entry or {}).get("track") or {}
+                    tid = item.get("id")
+                    if not tid or tid in seen_ids:
+                        continue
+                    seen_ids.add(tid)
+                    artists = ", ".join(a.get("name", "") for a in (item.get("artists") or []) if a.get("name"))
+                    if artists and find_blacklisted_artist(artists):
+                        continue
+                    dur_sec = int((item.get("duration_ms") or 0) // 1000)
+                    c_url, t_url = extract_spotify_covers(item)
+                    tracks.append({
+                        "id": tid,
+                        "url": f"https://open.spotify.com/track/{tid}",
+                        "source": "spotify",
+                        "title": (item.get("name") or "Без названия").strip(),
+                        "performer": artists or "Spotify",
+                        "duration_sec": dur_sec,
+                        "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}",
+                        "cover_url": c_url or cover_url,
+                        "thumb_url": t_url or c_url or cover_url,
+                        "isrc": (item.get("external_ids") or {}).get("isrc"),
+                        "album": (item.get("album") or {}).get("name"),
+                    })
+                    if len(tracks) >= max_tracks:
+                        break
+                if not page.get("next"):
+                    break
+                offset += len(items)
+
+            return {
+                "type": "playlist",
+                "title": title,
+                "cover_url": cover_url,
+                "total_tracks": total_tracks or len(tracks),
+                "tracks": tracks,
+            }
+
+        if kind == "album":
+            album = sp.album(item_id)
+            title = (album.get("name") or "Альбом Spotify").strip()
+            images = album.get("images") or []
+            cover_url = images[0].get("url", "") if images else ""
+            thumb_url = images[1].get("url", cover_url) if len(images) > 1 else cover_url
+            total_tracks = int(album.get("total_tracks") or 0)
+
+            for item in (album.get("tracks") or {}).get("items") or []:
+                tid = item.get("id")
+                if not tid or tid in seen_ids:
+                    continue
+                seen_ids.add(tid)
+                artists = ", ".join(a.get("name", "") for a in (item.get("artists") or []) if a.get("name"))
+                if artists and find_blacklisted_artist(artists):
+                    continue
+                dur_sec = int((item.get("duration_ms") or 0) // 1000)
+                tracks.append({
+                    "id": tid,
+                    "url": f"https://open.spotify.com/track/{tid}",
+                    "source": "spotify",
+                    "title": (item.get("name") or "Без названия").strip(),
+                    "performer": artists or "Spotify",
+                    "duration_sec": dur_sec,
+                    "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}",
+                    "cover_url": cover_url,
+                    "thumb_url": thumb_url,
+                    "isrc": None,
+                    "album": title,
+                })
+                if len(tracks) >= max_tracks:
+                    break
+
+            return {
+                "type": "album",
+                "title": title,
+                "cover_url": cover_url,
+                "total_tracks": total_tracks or len(tracks),
+                "tracks": tracks,
+            }
+    except Exception as e:
+        err_str = str(e)
+        logger.warning("Spotify collection inspect failed (%s/%s): %s", kind, item_id, err_str)
+        if "404" in err_str or "403" in err_str:
+            return {
+                "error": "Spotify API ограничил доступ к этому плейлисту (обычно официальные редакционные плейлисты). Попробуй личный публичный плейлист или альбом."
+            }
+        return {"error": "Не удалось загрузить список треков из Spotify."}
+
+    return {"error": "Неподдерживаемый тип ссылки Spotify."}
+
+
 def discover_spotify_tracks_sync(
     target_count: int,
     source: Optional[str],

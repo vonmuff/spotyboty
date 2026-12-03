@@ -11,7 +11,7 @@ import aiosqlite
 from aiohttp import web
 from aiogram.types import BufferedInputFile, FSInputFile
 
-from bot.config import DB_PATH, DOWNLOAD_TIMEOUT, STORAGE_CHAT_ID
+from bot.config import DB_PATH, DOWNLOAD_TIMEOUT, MAX_COLLECTION_TRACKS, STORAGE_CHAT_ID
 from bot.database import log_request
 from services.cache import (
     DOWNLOAD_SEMAPHORE,
@@ -30,6 +30,7 @@ from services.downloader import (
     save_cover_to_cache,
 )
 from services.spotify import (
+    inspect_spotify_collection_tracks_sync,
     inspect_spotify_metadata_sync,
     normalize_query,
     parse_external_media_url,
@@ -295,6 +296,7 @@ async def discover_search(request: web.Request):
 
     clean_q = await normalize_query(raw_q)
     raw_items: list[dict] = []
+    collection_meta: Optional[dict] = None
 
     ext_media = parse_external_media_url(clean_q)
     sp_parsed = parse_spotify_url(clean_q)
@@ -316,6 +318,23 @@ async def discover_search(request: web.Request):
                 "isrc": None,
                 "album": None,
             })
+    elif sp_parsed and sp_parsed[0] in ("playlist", "album"):
+        col = await asyncio.to_thread(
+            inspect_spotify_collection_tracks_sync,
+            sp_parsed[0],
+            sp_parsed[1],
+            MAX_COLLECTION_TRACKS,
+        )
+        if col.get("error"):
+            return web.json_response({"results": [], "error": col["error"]})
+        raw_items = col.get("tracks") or []
+        collection_meta = {
+            "type": col.get("type", sp_parsed[0]),
+            "title": col.get("title", "Плейлист"),
+            "cover_url": col.get("cover_url", ""),
+            "total_tracks": col.get("total_tracks", len(raw_items)),
+            "loaded_tracks": len(raw_items),
+        }
     elif sp_parsed and sp_parsed[0] == "track":
         meta = await asyncio.to_thread(inspect_spotify_metadata_sync, clean_q)
         if meta and meta.get("type") == "track":
@@ -380,6 +399,11 @@ async def discover_search(request: web.Request):
                 "in_playlist": bool(cached_fid and cached_fid in user_file_ids),
                 "active_job_id": active_job_id,
             })
+
+    if collection_meta is not None:
+        collection_meta["cached_count"] = sum(1 for r in results if r["cached"])
+        collection_meta["in_playlist_count"] = sum(1 for r in results if r["in_playlist"])
+        return web.json_response({"collection": collection_meta, "results": results})
 
     return web.json_response({"results": results})
 
@@ -465,6 +489,261 @@ async def discover_download(request: web.Request):
     return web.json_response({"status": "queued", "job_id": job_id}, status=202)
 
 
+async def _run_collection_import_job(
+    job_id: str,
+    user_id: int,
+    tracks: list[dict],
+    playlist_id: Optional[int],
+) -> None:
+    from web.server import bot_instance, notify_user_event, notify_user_playlist_updated
+
+    total = len(tracks)
+    completed = 0
+    added = 0
+    failed = 0
+
+    def emit_col(event_name: str, status: str):
+        pct = int(round((completed / max(1, total)) * 100))
+        _set_job_state(
+            job_id,
+            status=status,
+            stage=status,
+            completed=completed,
+            total=total,
+            added=added,
+            failed=failed,
+            pct=pct,
+            playlist_id=playlist_id,
+        )
+        notify_user_event(user_id, event_name, {
+            "job_id": job_id,
+            "completed": completed,
+            "total": total,
+            "added": added,
+            "failed": failed,
+            "pct": pct,
+            "playlist_id": playlist_id,
+        })
+
+    emit_col("collection_progress", "running")
+    cookies_path = get_cookies_path()
+
+    for item in tracks:
+        url = str(item.get("url") or "").strip()
+        title = str(item.get("title") or "").strip()[:160]
+        performer = str(item.get("performer") or "Spotify").strip()[:160]
+        duration_sec = int(item.get("duration_sec") or 0)
+        cover_url = str(item.get("cover_url") or "").strip() or None
+        thumb_url = str(item.get("thumb_url") or "").strip() or None
+        isrc = str(item.get("isrc") or "").strip() or None
+        album = str(item.get("album") or "").strip() or None
+
+        if not url or not title or find_blacklisted_artist(performer):
+            completed += 1
+            emit_col("collection_progress", "running")
+            continue
+
+        try:
+            # 1. Мгновенный кэш-хит (0 сек)
+            async with aiosqlite.connect(DB_PATH) as conn:
+                cached_fid = await find_cached_track(conn, url, f"{performer} - {title}", exact_only=True)
+                if cached_fid:
+                    await _add_track_to_user_library(
+                        conn, user_id, cached_fid, title, performer, playlist_id=playlist_id
+                    )
+                    await conn.commit()
+                    added += 1
+                    completed += 1
+                    notify_user_playlist_updated(user_id, action="added", file_id=cached_fid)
+                    emit_col("collection_progress", "running")
+                    continue
+
+            # 2. Скачивание нового трека под семафором (по 1 треку, без перегрузки B1s)
+            async with DOWNLOAD_SEMAPHORE:
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    audio_path, cover_bytes, thumb_bytes = await asyncio.wait_for(
+                        asyncio.gather(
+                            asyncio.to_thread(
+                                download_track_fast_sync,
+                                title,
+                                performer,
+                                temp_dir,
+                                duration_sec or None,
+                                cookies_path,
+                                None,
+                                isrc,
+                                album,
+                            ),
+                            download_cover_bytes(cover_url),
+                            download_cover_bytes(thumb_url),
+                        ),
+                        timeout=DOWNLOAD_TIMEOUT,
+                    )
+
+                    if not audio_path or not os.path.isfile(audio_path):
+                        raise RuntimeError("download_failed")
+
+                    lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, audio_path))
+                    thumb_data = thumb_bytes or cover_bytes
+                    thumbnail = (
+                        BufferedInputFile(thumb_data, filename="cover.jpg")
+                        if thumb_data and thumb_data[:2] == b"\xff\xd8" and len(thumb_data) <= 200 * 1024
+                        else None
+                    )
+                    upload_chat_id = STORAGE_CHAT_ID or user_id
+                    should_delete_msg = STORAGE_CHAT_ID is None
+
+                    sent_msg = await bot_instance.send_audio(
+                        chat_id=upload_chat_id,
+                        audio=FSInputFile(audio_path),
+                        title=title,
+                        performer=performer,
+                        duration=duration_sec or None,
+                        thumbnail=thumbnail,
+                        disable_notification=True,
+                    )
+                    lufs = await lufs_task
+
+                    if should_delete_msg:
+                        try:
+                            await bot_instance.delete_message(chat_id=upload_chat_id, message_id=sent_msg.message_id)
+                        except Exception:
+                            pass
+
+                    file_id = sent_msg.audio.file_id
+                    saved_title = sent_msg.audio.title or title
+                    saved_perf = sent_msg.audio.performer or performer
+
+                    if cover_bytes or thumb_bytes:
+                        save_cover_to_cache(file_id, cover_bytes or thumb_bytes)
+
+                    async with aiosqlite.connect(DB_PATH) as conn:
+                        await conn.execute(
+                            "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
+                            (url, file_id, saved_title, saved_perf),
+                        )
+                        if lufs is not None:
+                            await conn.execute(
+                                "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
+                                (file_id, lufs),
+                            )
+                        await _add_track_to_user_library(
+                            conn, user_id, file_id, saved_title, saved_perf, playlist_id=playlist_id
+                        )
+                        await conn.commit()
+
+                    added += 1
+                    notify_user_playlist_updated(user_id, action="added", file_id=file_id)
+
+            # Мягкая пауза между новыми загрузками, чтобы YouTube не троттлил
+            await asyncio.sleep(0.5)
+        except Exception as e:
+            logger.warning("Collection import track failed (%s - %s): %s", performer, title, e)
+            failed += 1
+
+        completed += 1
+        emit_col("collection_progress", "running")
+
+    emit_col("collection_done", "done")
+
+
+@discover_routes.post("/api/discover/import_collection")
+async def discover_import_collection(request: web.Request):
+    from web.server import (
+        MAX_PLAYLIST_NAME_LEN,
+        MAX_USER_PLAYLISTS,
+        _get_authenticated_user_id,
+        notify_user_playlist_updated,
+    )
+
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    mode = str(body.get("mode") or "all").strip().lower()
+    raw_title = str(body.get("title") or "Плейлист Spotify").strip()
+    tracks = body.get("tracks")
+    if not isinstance(tracks, list) or len(tracks) == 0:
+        return web.json_response({"error": "Список треков пуст"}, status=400)
+
+    tracks = tracks[:MAX_COLLECTION_TRACKS]
+    playlist_id: Optional[int] = None
+
+    if mode == "new_playlist":
+        pl_name = (raw_title[:MAX_PLAYLIST_NAME_LEN]).strip() or "Плейлист Spotify"
+        async with aiosqlite.connect(DB_PATH) as conn:
+            async with conn.execute(
+                "SELECT COUNT(*) FROM user_playlists WHERE user_id = ?",
+                (user_id,),
+            ) as cur:
+                count = (await cur.fetchone())[0]
+            if count >= MAX_USER_PLAYLISTS:
+                return web.json_response(
+                    {"error": f"Достигнут лимит плейлистов ({MAX_USER_PLAYLISTS})"},
+                    status=400,
+                )
+            async with conn.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM user_playlists WHERE user_id = ?",
+                (user_id,),
+            ) as cur:
+                next_pos = (await cur.fetchone())[0]
+            cur = await conn.execute(
+                """
+                INSERT INTO user_playlists (user_id, name, emoji, position, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, pl_name, "🎧", next_pos, datetime.now().isoformat()),
+            )
+            playlist_id = cur.lastrowid
+            await conn.commit()
+        notify_user_playlist_updated(user_id, action="playlist_created", file_id="")
+
+    await log_request(
+        user_id=user_id,
+        request=f"collection:{raw_title} ({len(tracks)} tracks, mode={mode})",
+        action="webapp_collection_import",
+    )
+
+    job_id = secrets.token_hex(6)
+    _set_job_state(
+        job_id,
+        user_id=user_id,
+        url=f"collection:{job_id}",
+        status="running",
+        stage="running",
+        completed=0,
+        total=len(tracks),
+        added=0,
+        failed=0,
+        pct=0,
+        playlist_id=playlist_id,
+    )
+
+    asyncio.create_task(
+        _run_collection_import_job(
+            job_id=job_id,
+            user_id=user_id,
+            tracks=tracks,
+            playlist_id=playlist_id,
+        )
+    )
+
+    return web.json_response(
+        {
+            "status": "queued",
+            "job_id": job_id,
+            "total": len(tracks),
+            "playlist_id": playlist_id,
+        },
+        status=202,
+    )
+
+
 @discover_routes.get("/api/discover/status")
 async def discover_status(request: web.Request):
     from web.server import _get_authenticated_user_id
@@ -486,4 +765,8 @@ async def discover_status(request: web.Request):
         "text": job.get("text"),
         "file_id": job.get("file_id"),
         "error": job.get("error"),
+        "pct": job.get("pct"),
+        "completed": job.get("completed"),
+        "total": job.get("total"),
+        "playlist_id": job.get("playlist_id"),
     })
