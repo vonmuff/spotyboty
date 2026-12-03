@@ -317,6 +317,23 @@ settingsBackdrop.addEventListener('click', (e) => {
     if (e.target === settingsBackdrop) closeSettings();
 });
 
+const settingsTabsEl = document.getElementById('settingsTabs');
+if (settingsTabsEl) {
+    settingsTabsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn || !btn.dataset.settingsTab) return;
+        const targetTab = btn.dataset.settingsTab;
+        settingsTabsEl.querySelectorAll('.seg-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+        });
+        settingsSheet.querySelectorAll('.settings-tab-panel').forEach((panel) => {
+            panel.classList.toggle('active', panel.dataset.settingsPanel === targetTab);
+        });
+        settingsSheet.scrollTop = 0;
+        haptic('light');
+    });
+}
+
 // 60fps swipe-down gesture to close settings sheet
 let stSwipeStartY = 0;
 let stSwipeStartTime = 0;

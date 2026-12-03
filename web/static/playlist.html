@@ -224,16 +224,21 @@
     <div id="settingsBackdrop" class="settings-backdrop" aria-hidden="true">
         <div id="settingsSheet" class="settings-sheet" role="dialog" aria-modal="true" aria-label="Настройки">
             <div class="settings-handle"></div>
-            <div class="settings-header">
+            <div class="settings-header" style="margin-bottom:12px;">
                 <h2>Настройки</h2>
                 <button id="settingsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
 
-            <div class="settings-group">
-                <div class="settings-group-title">Воспроизведение</div>
+            <div id="settingsTabs" class="segmented-control segmented-4 settings-tabs" role="tablist">
+                <button class="seg-btn active" data-settings-tab="player" type="button" role="tab">Плеер</button>
+                <button class="seg-btn" data-settings-tab="audio" type="button" role="tab">Звук</button>
+                <button class="seg-btn" data-settings-tab="appearance" type="button" role="tab">Вид</button>
+                <button class="seg-btn" data-settings-tab="system" type="button" role="tab">Система</button>
+            </div>
 
+            <div class="settings-tab-panel active" data-settings-panel="player">
                 <div class="settings-section">
                     <div class="settings-label-row">
                         <span class="settings-label">Таймер сна</span>
@@ -249,7 +254,7 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Скорость воспроизведения</div>
+                    <div class="settings-label">Скорость</div>
                     <div id="speedSegment" class="segmented-control segmented-4">
                         <button class="seg-btn" data-speed="0.8" type="button">0.8×</button>
                         <button class="seg-btn" data-speed="1" type="button">1.0×</button>
@@ -261,58 +266,74 @@
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Плавный Play / Pause</span>
-                                <span class="setting-desc">Мягкое нарастание и затухание звука</span>
-                            </span>
+                            <span class="setting-title">Плавный Play / Pause</span>
                             <input type="checkbox" id="optAudioFade" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Автопереход к следующему</span>
-                                <span class="setting-desc">Включать следующий трек после окончания</span>
-                            </span>
+                            <span class="setting-title">Автопереход к следующему</span>
                             <input type="checkbox" id="optAutoNext" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Запоминать последний трек</span>
-                                <span class="setting-desc">Восстанавливать трек и позицию при открытии</span>
-                            </span>
+                            <span class="setting-title">Запоминать последний трек</span>
                             <input type="checkbox" id="optRememberLast" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Сразу открывать плеер</span>
-                                <span class="setting-desc">Разворачивать на весь экран при выборе трека</span>
-                            </span>
+                            <span class="setting-title">Сразу открывать плеер</span>
                             <input type="checkbox" id="optAutoOpenPlayer" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <div class="settings-label">Сортировка списка</div>
+                    <div id="sortSegment" class="segmented-control segmented-4">
+                        <button class="seg-btn" data-sort="newest" type="button">Новые</button>
+                        <button class="seg-btn" data-sort="oldest" type="button">Старые</button>
+                        <button class="seg-btn" data-sort="title" type="button">А–Я</button>
+                        <button class="seg-btn" data-sort="artist" type="button">Автор</button>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <div class="settings-label">Горизонтальный свайп</div>
+                    <div id="swipeModeSegment" class="segmented-control segmented-2">
+                        <button class="seg-btn" data-swipe-mode="playlists" type="button">Плейлисты</button>
+                        <button class="seg-btn" data-swipe-mode="tracks" type="button">Треки</button>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <div class="settings-list">
+                        <label class="setting-row">
+                            <span class="setting-title">Автопрокрутка к треку</span>
+                            <input type="checkbox" id="optAutoScroll" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                        </label>
+                        <label class="setting-row">
+                            <span class="setting-title">Перетаскивание треков</span>
+                            <input type="checkbox" id="optDragReorder" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                     </div>
                 </div>
             </div>
 
-            <div class="settings-group">
-                <div class="settings-group-title">Звук и эквалайзер</div>
-
+            <div class="settings-tab-panel" data-settings-panel="audio">
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Эквалайзер</span>
-                                <span class="setting-desc">6 полос как в Spotify + мягкий лимитер без хрипов</span>
-                            </span>
+                            <span class="setting-title">Эквалайзер</span>
                             <input type="checkbox" id="optAudioEq" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
                             <span class="setting-text">
                                 <span class="setting-title">Нормализация громкости <span id="eqLoudnessBadge" class="sleep-badge"></span></span>
-                                <span class="setting-desc">Выравнивает тихие и громкие треки (EBU R128)</span>
+                                <span class="setting-desc">Выравнивание уровня между треками</span>
                             </span>
                             <input type="checkbox" id="optLoudnessNorm" class="toggle-input">
                             <span class="toggle-switch"></span>
@@ -376,9 +397,7 @@
                 </div>
             </div>
 
-            <div class="settings-group">
-                <div class="settings-group-title">Внешний вид и плеер</div>
-
+            <div class="settings-tab-panel" data-settings-panel="appearance">
                 <div class="settings-section">
                     <div class="settings-label">Акцентный цвет</div>
                     <div id="accentPalette" class="accent-palette">
@@ -392,7 +411,7 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Тема полноэкранного плеера</div>
+                    <div class="settings-label">Тема плеера</div>
                     <div id="fpThemeSegment" class="segmented-control">
                         <button class="seg-btn" data-fp-theme="auto" type="button">Авто</button>
                         <button class="seg-btn" data-fp-theme="dark" type="button">Тёмный</button>
@@ -409,7 +428,15 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Стиль фона плеера</div>
+                    <div class="settings-label">Плотность списка</div>
+                    <div id="densitySegment" class="segmented-control segmented-2">
+                        <button class="seg-btn" data-density="normal" type="button">Обычный</button>
+                        <button class="seg-btn" data-density="compact" type="button">Компактный</button>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <div class="settings-label">Фон плеера</div>
                     <div id="ambientStyleSegment" class="segmented-control segmented-3-grid">
                         <button class="seg-btn" data-ambient-style="mesh" type="button">Меш</button>
                         <button class="seg-btn" data-ambient-style="aurora" type="button">Сияние</button>
@@ -421,7 +448,7 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Интенсивность анимации фона</div>
+                    <div class="settings-label">Анимация фона</div>
                     <div id="ambientMotionSegment" class="segmented-control segmented-4">
                         <button class="seg-btn" data-ambient-motion="off" type="button">Выкл</button>
                         <button class="seg-btn" data-ambient-motion="soft" type="button">Мягкая</button>
@@ -433,162 +460,76 @@
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Размытый фон обложки</span>
-                                <span class="setting-desc">Динамическая подсветка в полноэкранном плеере</span>
-                            </span>
+                            <span class="setting-title">Размытый фон обложки</span>
                             <input type="checkbox" id="optAmbientBg" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Аура за обложкой (Glow Halo)</span>
-                                <span class="setting-desc">Мягкое цветное свечение вокруг обложки трека</span>
-                            </span>
+                            <span class="setting-title">Аура за обложкой</span>
                             <input type="checkbox" id="optCoverHalo" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Пульсация обложки под бит</span>
-                                <span class="setting-desc">Плавная реакция обложки и ауры в такт басу</span>
-                            </span>
+                            <span class="setting-title">Пульсация обложки под бит</span>
                             <input type="checkbox" id="optCoverBeat" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Звуковая волна (Waveform)</span>
-                                <span class="setting-desc">Волна амплитуды вместо обычной полоски прогресса</span>
-                            </span>
+                            <span class="setting-title">Звуковая волна</span>
                             <input type="checkbox" id="optWaveformSeek" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Анимированный эквалайзер</span>
-                                <span class="setting-desc">Столбики поверх обложки активного трека</span>
-                            </span>
+                            <span class="setting-title">Эквалайзер на обложке</span>
                             <input type="checkbox" id="optEqualizer" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Бегущая строка (Marquee)</span>
-                                <span class="setting-desc">Прокручивать длинные названия треков</span>
-                            </span>
+                            <span class="setting-title">Бегущая строка</span>
                             <input type="checkbox" id="optMarquee" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
-                    </div>
-                </div>
-            </div>
-
-            <div class="settings-group">
-                <div class="settings-group-title">Список треков</div>
-
-                <div class="settings-section">
-                    <div class="settings-label">Сортировка плейлиста</div>
-                    <div id="sortSegment" class="segmented-control segmented-4">
-                        <button class="seg-btn" data-sort="newest" type="button">Новые</button>
-                        <button class="seg-btn" data-sort="oldest" type="button">Старые</button>
-                        <button class="seg-btn" data-sort="title" type="button">А–Я</button>
-                        <button class="seg-btn" data-sort="artist" type="button">Автор</button>
-                    </div>
-                </div>
-
-                <div class="settings-section">
-                    <div class="settings-label">Плотность списка</div>
-                    <div id="densitySegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-density="normal" type="button">Обычный</button>
-                        <button class="seg-btn" data-density="compact" type="button">Компактный</button>
-                    </div>
-                </div>
-
-                <div class="settings-section">
-                    <div class="settings-label">Горизонтальный свайп</div>
-                    <div id="swipeModeSegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-swipe-mode="playlists" type="button">Плейлисты</button>
-                        <button class="seg-btn" data-swipe-mode="tracks" type="button">Треки</button>
-                    </div>
-                </div>
-
-                <div class="settings-section">
-                    <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Автопрокрутка к треку</span>
-                                <span class="setting-desc">Плавно докручивать список при переключении</span>
-                            </span>
-                            <input type="checkbox" id="optAutoScroll" class="toggle-input">
-                            <span class="toggle-switch"></span>
-                        </label>
-                        <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Скрыть кнопку «В чат»</span>
-                                <span class="setting-desc">Убирает иконку отправки трека в чат с карточек</span>
-                            </span>
+                            <span class="setting-title">Скрыть кнопку «В чат»</span>
                             <input type="checkbox" id="optHideSendBtn" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Скрыть кнопку удаления</span>
-                                <span class="setting-desc">Убирает корзину с карточек от случайных нажатий</span>
-                            </span>
+                            <span class="setting-title">Скрыть кнопку удаления</span>
                             <input type="checkbox" id="optHideDeleteBtn" class="toggle-input">
-                            <span class="toggle-switch"></span>
-                        </label>
-                        <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Перетаскивание треков</span>
-                                <span class="setting-desc">Показывать ручку ⋮⋮ для ручного порядка в плейлистах</span>
-                            </span>
-                            <input type="checkbox" id="optDragReorder" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                     </div>
                 </div>
             </div>
 
-            <div class="settings-group">
-                <div class="settings-group-title">Система</div>
-
+            <div class="settings-tab-panel" data-settings-panel="system">
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Полноэкранный режим</span>
-                                <span class="setting-desc">Скрывать верхнюю шапку Telegram на телефоне</span>
-                            </span>
+                            <span class="setting-title">Полноэкранный режим</span>
                             <input type="checkbox" id="optMobileFullscreen" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Виброотклик (Haptic)</span>
-                                <span class="setting-desc">Тактильная отдача при нажатиях на телефоне</span>
-                            </span>
+                            <span class="setting-title">Виброотклик</span>
                             <input type="checkbox" id="optHaptic" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-text">
-                                <span class="setting-title">Экономия заряда</span>
-                                <span class="setting-desc">Отключить лишние анимации и свечение</span>
-                            </span>
+                            <span class="setting-title">Экономия заряда</span>
                             <input type="checkbox" id="optReducedMotion" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                     </div>
                 </div>
 
-                <div class="settings-section" style="margin-top:12px;">
+                <div class="settings-section">
                     <div class="pwa-settings-card">
                         <div class="pwa-settings-row">
                             <div class="setting-text">
                                 <span class="setting-title">Приложение (PWA)</span>
-                                <span class="setting-desc">Откройте в браузере и добавьте на экран «Домой»</span>
+                                <span class="setting-desc">Открыть в браузере и добавить на экран</span>
                             </div>
                             <button id="pwaInstallBtn" class="room-chip-btn primary" type="button">Открыть</button>
                         </div>
@@ -601,9 +542,9 @@
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <button id="settingsResetBtn" class="settings-reset-btn" type="button">Сбросить настройки</button>
+                <button id="settingsResetBtn" class="settings-reset-btn" type="button">Сбросить настройки</button>
+            </div>
         </div>
     </div>
 

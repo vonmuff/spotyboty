@@ -3646,3 +3646,29 @@ body.reduced-motion .discover-card-enter {
 .download-banner.is-error .download-banner-pct {
     color: #f87171;
 }
+
+/* ===== Clean Native Settings Tabs & Borderless Grouped Cards ===== */
+.settings-tabs {
+    margin-bottom: 16px;
+}
+
+.settings-tab-panel {
+    display: none;
+}
+
+.settings-tab-panel.active {
+    display: block;
+}
+
+.settings-sheet .segmented-control,
+.settings-sheet .settings-list,
+.settings-sheet .accent-palette,
+.settings-sheet .eq-panel,
+.settings-sheet .pwa-settings-card {
+    border-color: transparent;
+}
+
+.settings-sheet .setting-row {
+    min-height: 46px;
+    padding: 10px 14px;
+}
