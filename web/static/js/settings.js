@@ -356,37 +356,78 @@ const settingsBodyEl = document.getElementById('settingsBody');
 const getSettingsScrollEl = () => settingsBodyEl || settingsSheet;
 const SETTINGS_TAB_ORDER = ['player', 'audio', 'appearance', 'system'];
 let activeSettingsTab = 'player';
+let settingsTabSwitchTimer = null;
 
-function switchSettingsTab(targetTab, direction = 0) {
-    if (!SETTINGS_TAB_ORDER.includes(targetTab) || targetTab === activeSettingsTab) return;
-    const prevIdx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
-    const nextIdx = SETTINGS_TAB_ORDER.indexOf(targetTab);
-    const dir = direction !== 0 ? direction : (nextIdx > prevIdx ? 1 : -1);
+function applyActiveSettingsTabDOM(targetTab) {
     activeSettingsTab = targetTab;
-
     if (settingsTabsEl) {
         settingsTabsEl.querySelectorAll('.seg-btn').forEach((b) => {
             b.classList.toggle('active', b.dataset.settingsTab === targetTab);
         });
     }
     settingsSheet.querySelectorAll('.settings-tab-panel').forEach((panel) => {
-        const isTarget = panel.dataset.settingsPanel === targetTab;
-        panel.classList.remove('slide-from-right', 'slide-from-left');
-        panel.classList.toggle('active', isTarget);
-        if (isTarget) {
-            void panel.offsetWidth;
-            panel.classList.add(dir > 0 ? 'slide-from-right' : 'slide-from-left');
-        }
+        panel.classList.toggle('active', panel.dataset.settingsPanel === targetTab);
     });
     getSettingsScrollEl().scrollTop = 0;
-    haptic('light');
 }
 
-function stepSettingsTab(delta) {
+// 2-фазная анимация переключения вкладок 1-в-1 как у плейлистов (slide-out -> swap -> slide-in)
+function animateSettingsTabSwitch(targetTab, direction, dragOffsetPx = 0) {
+    // direction: -1 (свайп влево -> следующая вкладка), +1 (свайп вправо -> предыдущая вкладка)
+    if (!SETTINGS_TAB_ORDER.includes(targetTab) || targetTab === activeSettingsTab) return;
+    if (settingsTabSwitchTimer) {
+        clearTimeout(settingsTabSwitchTimer);
+        settingsTabSwitchTimer = null;
+    }
+
+    if (!settingsBodyEl || userSettings.reducedMotion) {
+        applyActiveSettingsTabDOM(targetTab);
+        haptic('light');
+        return;
+    }
+
+    const currentOffset = Math.min(130, Math.abs(dragOffsetPx) * 0.65);
+    const exitX = direction * Math.max(72, currentOffset + 42);
+
+    settingsBodyEl.classList.remove('swiping');
+    settingsBodyEl.classList.add('swipe-out');
+    settingsBodyEl.style.transform = `translate3d(${exitX}px, 0, 0)`;
+    settingsBodyEl.style.opacity = '0';
+    haptic('light');
+
+    settingsTabSwitchTimer = setTimeout(() => {
+        settingsTabSwitchTimer = null;
+        applyActiveSettingsTabDOM(targetTab);
+
+        settingsBodyEl.classList.remove('swipe-out');
+        settingsBodyEl.classList.add('swiping');
+        settingsBodyEl.style.transform = `translate3d(${-direction * 26}px, 0, 0)`;
+        settingsBodyEl.style.opacity = '0';
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                settingsBodyEl.classList.remove('swiping');
+                settingsBodyEl.style.transform = '';
+                settingsBodyEl.style.opacity = '';
+            });
+        });
+    }, 155);
+}
+
+function switchSettingsTab(targetTab, swipeDir = 0, dragOffsetPx = 0) {
+    if (!SETTINGS_TAB_ORDER.includes(targetTab) || targetTab === activeSettingsTab) return;
+    const prevIdx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+    const nextIdx = SETTINGS_TAB_ORDER.indexOf(targetTab);
+    const dir = swipeDir !== 0 ? swipeDir : (nextIdx > prevIdx ? -1 : 1);
+    animateSettingsTabSwitch(targetTab, dir, dragOffsetPx);
+}
+
+function stepSettingsTab(delta, dragOffsetPx = 0) {
     const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
     const nextIdx = idx + delta;
     if (nextIdx < 0 || nextIdx >= SETTINGS_TAB_ORDER.length) return false;
-    switchSettingsTab(SETTINGS_TAB_ORDER[nextIdx], delta);
+    // delta +1 (следующая вкладка) = свайп влево (direction -1)
+    animateSettingsTabSwitch(SETTINGS_TAB_ORDER[nextIdx], delta > 0 ? -1 : 1, dragOffsetPx);
     return true;
 }
 
@@ -398,7 +439,7 @@ if (settingsTabsEl) {
     });
 }
 
-// Horizontal touch swipe on mobile to switch settings tabs smoothly
+// Horizontal touch swipe on mobile to switch settings tabs (identical feel to playlist swipe)
 let stTabTouchX = 0;
 let stTabTouchY = 0;
 let stTabTouchAt = 0;
@@ -411,8 +452,12 @@ function renderSettingsTabDrag() {
     if (stTabTouchMode !== 'h' || !settingsBodyEl) return;
     const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
     const atBoundary = (idx === 0 && stTabTouchDx > 0) || (idx === SETTINGS_TAB_ORDER.length - 1 && stTabTouchDx < 0);
-    const damped = stTabTouchDx * (atBoundary ? 0.14 : 0.34);
-    settingsBodyEl.style.transform = `translate3d(${damped.toFixed(1)}px, 0, 0)`;
+    const offset = atBoundary
+        ? stTabTouchDx * 0.22
+        : Math.max(-130, Math.min(130, stTabTouchDx * 0.65));
+    const op = atBoundary ? 1 : Math.max(0.55, 1 - Math.abs(offset) / 260);
+    settingsBodyEl.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+    settingsBodyEl.style.opacity = `${op.toFixed(3)}`;
 }
 
 if (settingsBodyEl) {
@@ -436,7 +481,8 @@ if (settingsBodyEl) {
             if (Math.abs(dx) > Math.abs(dy) * 1.35) {
                 stTabTouchMode = 'h';
                 stSwipeActive = false;
-                settingsBodyEl.style.transition = 'none';
+                settingsBodyEl.classList.remove('swipe-out');
+                settingsBodyEl.classList.add('swiping');
             } else {
                 stTabTouchMode = 'v';
                 return;
@@ -461,17 +507,19 @@ if (settingsBodyEl) {
         const dx = stTabTouchDx;
         const elapsed = Math.max(1, Date.now() - stTabTouchAt);
         const vx = Math.abs(dx) / elapsed;
+        const idx = SETTINGS_TAB_ORDER.indexOf(activeSettingsTab);
+        const triggered = Math.abs(dx) > 55 || vx > 0.42;
         stTabTouchMode = null;
         stTabTouchDx = 0;
 
-        settingsBodyEl.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
-        settingsBodyEl.style.transform = '';
-        setTimeout(() => {
-            if (settingsBodyEl) settingsBodyEl.style.transition = '';
-        }, 210);
-
-        if (Math.abs(dx) > 46 || vx > 0.35) {
-            stepSettingsTab(dx < 0 ? 1 : -1);
+        if (triggered && dx < 0 && idx < SETTINGS_TAB_ORDER.length - 1) {
+            animateSettingsTabSwitch(SETTINGS_TAB_ORDER[idx + 1], -1, dx);
+        } else if (triggered && dx > 0 && idx > 0) {
+            animateSettingsTabSwitch(SETTINGS_TAB_ORDER[idx - 1], 1, dx);
+        } else {
+            settingsBodyEl.classList.remove('swiping', 'swipe-out');
+            settingsBodyEl.style.transform = '';
+            settingsBodyEl.style.opacity = '';
         }
     };
 
