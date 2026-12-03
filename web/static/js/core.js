@@ -16,6 +16,7 @@ const ACCENT_PRESETS = {
 
 const DEFAULT_SETTINGS = {
     accent: 'spotify',
+    accentFgMode: 'auto', // 'auto' | 'light' | 'dark'
     fpTheme: 'auto', // 'auto' | 'dark' | 'light'
     sortOrder: 'newest', // 'newest' | 'oldest' | 'title' | 'artist'
     density: 'normal', // 'normal' | 'compact'
@@ -247,6 +248,9 @@ function applyTelegramTheme(instant = false) {
 }
 
 function computeAccentFg(accentKey) {
+    const mode = userSettings.accentFgMode || 'auto';
+    if (mode === 'light') return '#ffffff';
+    if (mode === 'dark') return '#11111b';
     let hex = null;
     if (accentKey === 'telegram') {
         hex = tg.themeParams?.button_color || '#89b4fa';

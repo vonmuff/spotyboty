@@ -256,6 +256,12 @@ function syncSettingsUI() {
     accentPalette.querySelectorAll('.accent-swatch').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.accent === userSettings.accent);
     });
+    const accentFgSegEl = document.getElementById('accentFgSegment');
+    if (accentFgSegEl) {
+        accentFgSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.accentFg === (userSettings.accentFgMode || 'auto'));
+        });
+    }
     fpThemeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.fpTheme === userSettings.fpTheme);
     });
@@ -765,6 +771,19 @@ optHaptic.addEventListener('change', () => {
     saveUserSettings();
     if (userSettings.haptic) haptic('light');
 });
+
+const accentFgSegment = document.getElementById('accentFgSegment');
+if (accentFgSegment) {
+    accentFgSegment.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        userSettings.accentFgMode = btn.dataset.accentFg || 'auto';
+        saveUserSettings();
+        applyUserSettings();
+        syncSettingsUI();
+        haptic('light');
+    });
+}
 
 const listStyleSegment = document.getElementById('listStyleSegment');
 if (listStyleSegment) {
