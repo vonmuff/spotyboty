@@ -1699,9 +1699,9 @@ body[data-ambient-motion="off"] .aurora-wave {
     inset: 0;
     background: linear-gradient(
         180deg,
-        rgba(15, 15, 19, 0.28) 0%,
-        rgba(15, 15, 19, 0.42) 55%,
-        rgba(15, 15, 19, 0.64) 100%
+        rgba(12, 12, 16, 0.48) 0%,
+        rgba(12, 12, 16, 0.42) 48%,
+        rgba(12, 12, 16, 0.72) 100%
     );
 }
 
@@ -1753,10 +1753,12 @@ body[data-ambient-motion="off"] .aurora-wave {
 
 .fp-header-label {
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 1.2px;
+    font-weight: 600;
+    letter-spacing: 0.9px;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(255, 255, 255, 0.86);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.38);
+    -webkit-font-smoothing: antialiased;
 }
 
 .fp-topbar-spacer {
