@@ -159,11 +159,11 @@
 
     .sticky-col {
       position: sticky;
-      top: max(40px, calc(50vh - 340px));
+      top: max(36px, calc(50vh - 350px));
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
+      gap: 16px;
     }
 
     .phone-stage {
@@ -174,7 +174,7 @@
       padding: 16px;
     }
 
-    /* Soft ambient aura behind the large phone that shifts per chapter */
+    /* Soft ambient aura behind the large phone */
     .phone-aura {
       position: absolute;
       inset: 28px;
@@ -199,7 +199,15 @@
         inset 0 1px 0 rgba(205, 214, 244, 0.12);
       user-select: none;
       touch-action: pan-y;
+      cursor: grab;
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
     }
+    .phone.dragging {
+      cursor: grabbing;
+      transition: none;
+    }
+
     .phone-screen {
       position: relative;
       border-radius: 34px;
@@ -215,15 +223,26 @@
       object-fit: cover;
       opacity: 0;
       transform: scale(1.025);
-      transition: opacity 0.35s ease, transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.32s ease, transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
       pointer-events: none;
     }
-    .phone-screen img.active {
+    .phone-screen img.visible {
       opacity: 1;
       transform: scale(1);
     }
 
-    /* Compact dot progress indicator below phone */
+    .stage-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .stage-label {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--subtext0);
+      letter-spacing: 0.03em;
+    }
     .stage-dots {
       display: inline-flex;
       align-items: center;
@@ -243,7 +262,7 @@
       background: var(--accent);
     }
 
-    /* Right: Compact Scrollable Chapters */
+    /* Right: Compact Scrollable Chapters with Sub-Screen Buttons */
     .chapters {
       display: flex;
       flex-direction: column;
@@ -251,7 +270,7 @@
       padding: 36px 0 96px;
     }
     .chapter {
-      min-height: 46vh;
+      min-height: 48vh;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -286,13 +305,16 @@
       line-height: 1.18;
       margin-bottom: 10px;
     }
-    .chapter p {
+    .chapter-desc {
       color: var(--subtext0);
       font-size: 15px;
       line-height: 1.6;
-      max-width: 440px;
-      margin-bottom: 16px;
+      max-width: 450px;
+      min-height: 48px;
+      margin-bottom: 18px;
+      transition: opacity 0.2s ease;
     }
+
     .chapter-tags {
       display: flex;
       flex-wrap: wrap;
@@ -430,73 +452,72 @@
           <div class="phone-aura" aria-hidden="true"></div>
           <div class="phone" id="phoneFrame" title="Swipe or scroll to switch screens">
             <div class="phone-screen" id="phoneScreen">
-              <img src="screenshots/playlist.png"     data-key="playlist"   alt="Library &amp; Playlists" class="active">
-              <img src="screenshots/fullscreen.png"   data-key="fullscreen" alt="Fullscreen Player">
-              <img src="screenshots/jam-room.png"     data-key="jam"        alt="Jam Rooms">
-              <img src="screenshots/stats.png"        data-key="stats"      alt="Wrapped Stats">
-              <img src="screenshots/settings-pwa.png" data-key="settings"   alt="Settings &amp; Offline PWA">
-              <img src="screenshots/monitor.png"      data-key="monitor"    alt="Server Monitor">
+              <img id="screenImgA" src="screenshots/playlist.png" alt="App preview" class="visible">
+              <img id="screenImgB" src="" alt="App preview">
             </div>
           </div>
         </div>
-        <div class="stage-dots" id="stageDots" aria-label="Preview screens"></div>
+        <div class="stage-meta">
+          <span class="stage-label" id="stageLabel">01 · Library</span>
+          <div class="stage-dots" id="stageDots" aria-label="Preview screens"></div>
+        </div>
       </div>
 
       <div class="chapters" id="chapters">
-        <article class="chapter active" data-key="playlist" data-color="#cba6f7" style="--chapter-color:#cba6f7">
+        <article class="chapter active" data-src="screenshots/playlist.png" data-label="01 · Library & Discover" data-color="#cba6f7" style="--chapter-color:#cba6f7">
           <div class="chapter-num">01 · Library &amp; Discover</div>
           <h2>Playlists &amp; Spotify import</h2>
-          <p>Search Spotify or YouTube Music inside the player, import full playlists with individual covers, and sync live over WebSocket.</p>
+          <p class="chapter-desc">Search Spotify or YouTube Music inside the player, import full playlists with individual covers, and sync live over WebSocket.</p>
           <div class="chapter-tags">
             <span>Phoenix WS</span><span>Spotify Import</span><span>Drag &amp; Drop</span>
           </div>
           <img class="mobile-shot" src="screenshots/playlist.png" alt="Library">
         </article>
 
-        <article class="chapter" data-key="fullscreen" data-color="#89b4fa" style="--chapter-color:#89b4fa">
+        <article class="chapter" data-src="screenshots/fullscreen.png" data-label="02 · Fullscreen Player" data-color="#89b4fa" style="--chapter-color:#89b4fa">
           <div class="chapter-num">02 · Fullscreen Player</div>
           <h2>Cover ambient &amp; 64-bar waveform</h2>
-          <p>Dominant cover colors drive 6 GPU-friendly backgrounds, a beat-reactive glow halo, and a 60fps waveform progress bar.</p>
+          <p class="chapter-desc">Dominant cover colors drive 6 GPU-friendly backgrounds, a beat-reactive glow halo, and a 60fps waveform progress bar.</p>
           <div class="chapter-tags">
             <span>6 Ambient Modes</span><span>Waveform</span><span>-14 LUFS</span>
           </div>
           <img class="mobile-shot" src="screenshots/fullscreen.png" alt="Fullscreen Player">
         </article>
 
-        <article class="chapter" data-key="jam" data-color="#94e2d5" style="--chapter-color:#94e2d5">
+        <article class="chapter" data-src="screenshots/jam-room.png" data-label="03 · Jam Rooms" data-color="#94e2d5" style="--chapter-color:#94e2d5">
           <div class="chapter-num">03 · Jam Rooms</div>
           <h2>Listen together in sync</h2>
-          <p>Share a Telegram deep link for synchronized group playback powered by Elixir Phoenix Channels, live presence, and NTP clock sync.</p>
+          <p class="chapter-desc">Share a Telegram deep link for synchronized group playback powered by Elixir Phoenix Channels, live presence, and NTP clock sync.</p>
           <div class="chapter-tags">
             <span>Elixir OTP</span><span>Presence</span><span>NTP Sync</span>
           </div>
           <img class="mobile-shot" src="screenshots/jam-room.png" alt="Jam Rooms">
         </article>
 
-        <article class="chapter" data-key="stats" data-color="#fab387" style="--chapter-color:#fab387">
+        <article class="chapter" data-src="screenshots/stats.png" data-label="04 · Wrapped Stats" data-color="#fab387" style="--chapter-color:#fab387">
           <div class="chapter-num">04 · Wrapped Stats</div>
           <h2>Honest listening history</h2>
-          <p>Active playback timer (30s threshold, pauses excluded) with Top Artists, Top Tracks, and 7d / 30d / All-Time leaderboards.</p>
+          <p class="chapter-desc">Active playback timer (30s threshold, pauses excluded) with Top Artists, Top Tracks, and 7d / 30d / All-Time leaderboards.</p>
           <div class="chapter-tags">
             <span>Top Artists</span><span>Top Tracks</span><span>SQLite WAL</span>
           </div>
           <img class="mobile-shot" src="screenshots/stats.png" alt="Stats">
         </article>
 
-        <article class="chapter" data-key="settings" data-color="#a6e3a1" style="--chapter-color:#a6e3a1">
+        <article class="chapter" data-src="screenshots/settings-pwa.png" data-label="05 · Sound & Offline PWA" data-color="#a6e3a1" style="--chapter-color:#a6e3a1">
           <div class="chapter-num">05 · Sound &amp; Offline PWA</div>
           <h2>6-band EQ &amp; airplane mode</h2>
-          <p>Spline Web Audio equalizer, Catppuccin palettes, 6 typography options, and standalone PWA install with IndexedDB offline caching.</p>
+          <p class="chapter-desc">Spline Web Audio equalizer, Catppuccin palettes, 6 typography options, and standalone PWA install with IndexedDB offline caching.</p>
           <div class="chapter-tags">
             <span>Web Audio EQ</span><span>IndexedDB</span><span>6 Fonts</span>
           </div>
           <img class="mobile-shot" src="screenshots/settings-pwa.png" alt="Settings &amp; PWA">
         </article>
 
-        <article class="chapter" data-key="monitor" data-color="#f5c2e7" style="--chapter-color:#f5c2e7">
+        <article class="chapter" data-src="screenshots/monitor.png" data-label="06 · Server Monitor" data-color="#f5c2e7" style="--chapter-color:#f5c2e7">
           <div class="chapter-num">06 · Server Monitor</div>
           <h2>Live telemetry in Telegram</h2>
-          <p>Inspect CPU, RAM, Swap, Go LRU cache hit-rate, and Elixir rooms via /server — with proactive alerts and daily WAL backups.</p>
+          <p class="chapter-desc">Inspect CPU, RAM, Swap, Go LRU cache hit-rate, and Elixir rooms via /server — with proactive alerts and daily WAL backups.</p>
           <div class="chapter-tags">
             <span>/server</span><span>WAL Backups</span><span>Alerts</span>
           </div>
@@ -537,13 +558,40 @@
 
   <script>
     (function initScrollShowcase() {
+      const storyEl = document.getElementById('story');
       const chapters = Array.from(document.querySelectorAll('#chapters .chapter'));
-      const imgs = Array.from(document.querySelectorAll('#phoneScreen img'));
       const dotsWrap = document.getElementById('stageDots');
+      const stageLabel = document.getElementById('stageLabel');
       const phoneFrame = document.getElementById('phoneFrame');
+      const imgA = document.getElementById('screenImgA');
+      const imgB = document.getElementById('screenImgB');
 
       let currentIdx = 0;
+      let showingA = true;
+      let currentShownSrc = 'screenshots/playlist.png';
+      let isProgrammaticScroll = false;
+      let snapTimer = null;
       const dots = [];
+
+      // Smooth double-buffered image crossfade
+      function showPhoneImage(src, label) {
+        if (stageLabel && label) stageLabel.textContent = label;
+        if (!src || src === currentShownSrc) return;
+
+        const nextImg = showingA ? imgB : imgA;
+        const prevImg = showingA ? imgA : imgB;
+        if (!nextImg || !prevImg) return;
+
+        const loader = new Image();
+        loader.onload = () => {
+          currentShownSrc = src;
+          nextImg.src = src;
+          nextImg.classList.add('visible');
+          prevImg.classList.remove('visible');
+          showingA = !showingA;
+        };
+        loader.src = src;
+      }
 
       chapters.forEach((ch, idx) => {
         const d = document.createElement('button');
@@ -561,41 +609,94 @@
         if (idx < 0 || idx >= chapters.length) return;
         currentIdx = idx;
         const ch = chapters[idx];
-        const key = ch.dataset.key;
 
         document.documentElement.style.setProperty('--accent', ch.dataset.color);
         chapters.forEach((c, i) => c.classList.toggle('active', i === idx));
-        imgs.forEach((img) => img.classList.toggle('active', img.dataset.key === key));
         dots.forEach((d, i) => d.classList.toggle('active', i === idx));
+        showPhoneImage(ch.dataset.src, ch.dataset.label);
       }
 
       function jumpTo(idx) {
         const target = (idx + chapters.length) % chapters.length;
+        clearTimeout(snapTimer);
+        isProgrammaticScroll = true;
         activate(target);
         chapters[target].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => { isProgrammaticScroll = false; }, 650);
       }
 
+      // Active chapter tracking while scrolling
       const observer = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting && !isProgrammaticScroll) {
             const idx = chapters.indexOf(entry.target);
-            if (idx !== -1) activate(idx);
+            if (idx !== -1 && idx !== currentIdx) activate(idx);
           }
         });
       }, { rootMargin: '-38% 0px -38% 0px', threshold: 0.1 });
 
       chapters.forEach((ch) => observer.observe(ch));
 
-      // Swipe on the phone preview to step between chapters
+      // Gentle magnetic scroll settle ("автодоводчик") inside #story on desktop
+      function scheduleMagneticSnap() {
+        clearTimeout(snapTimer);
+        if (isProgrammaticScroll || window.innerWidth <= 900 || !storyEl) return;
+
+        snapTimer = setTimeout(() => {
+          const storyRect = storyEl.getBoundingClientRect();
+          const vh = window.innerHeight;
+          // Only snap when user is comfortably inside the story section
+          if (storyRect.top > vh * 0.35 || storyRect.bottom < vh * 0.65) return;
+
+          const activeCh = chapters[currentIdx];
+          if (!activeCh) return;
+          const r = activeCh.getBoundingClientRect();
+          const deltaFromCenter = (r.top + r.height / 2) - (vh / 2);
+
+          if (Math.abs(deltaFromCenter) > 14 && Math.abs(deltaFromCenter) < vh * 0.42) {
+            isProgrammaticScroll = true;
+            activeCh.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => { isProgrammaticScroll = false; }, 520);
+          }
+        }, 160);
+      }
+
+      window.addEventListener('scroll', scheduleMagneticSnap, { passive: true });
+      window.addEventListener('wheel', () => clearTimeout(snapTimer), { passive: true });
+      window.addEventListener('touchstart', () => clearTimeout(snapTimer), { passive: true });
+
+      // Tactile swipe on the phone preview with smooth springy follow
       if (phoneFrame) {
         let startX = null;
-        phoneFrame.addEventListener('pointerdown', (e) => { startX = e.clientX; });
-        phoneFrame.addEventListener('pointerup', (e) => {
-          if (startX === null) return;
-          const dx = e.clientX - startX;
-          if (Math.abs(dx) > 36) jumpTo(currentIdx + (dx < 0 ? 1 : -1));
-          startX = null;
+        let lastDx = 0;
+
+        phoneFrame.addEventListener('pointerdown', (e) => {
+          startX = e.clientX;
+          lastDx = 0;
+          phoneFrame.classList.add('dragging');
+          phoneFrame.setPointerCapture(e.pointerId);
         });
+
+        phoneFrame.addEventListener('pointermove', (e) => {
+          if (startX === null) return;
+          lastDx = e.clientX - startX;
+          const damped = Math.max(-42, Math.min(42, lastDx * 0.28));
+          phoneFrame.style.transform = `translateX(${damped.toFixed(1)}px) rotate(${(damped * 0.08).toFixed(2)}deg)`;
+        });
+
+        function finishSwipe() {
+          if (startX === null) return;
+          phoneFrame.classList.remove('dragging');
+          phoneFrame.style.transform = '';
+          if (Math.abs(lastDx) > 40) {
+            jumpTo(currentIdx + (lastDx < 0 ? 1 : -1));
+          }
+          startX = null;
+          lastDx = 0;
+        }
+
+        phoneFrame.addEventListener('pointerup', finishSwipe);
+        phoneFrame.addEventListener('pointercancel', finishSwipe);
       }
     })();
   </script>
