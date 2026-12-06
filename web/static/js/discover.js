@@ -20,16 +20,81 @@ let discoverCollection = null;
 const discoverJobStates = new Map();
 let discoverPollTimer = null;
 let downloadBannerHideTimer = null;
+let dlBannerRafId = null;
+let dlBannerLastTs = 0;
+let dlVisualPct = 0;
+let dlTargetPct = 0;
+let dlCeilingPct = 0;
+let dlBannerMode = 'idle'; // 'idle' | 'active' | 'done' | 'error'
 
-function getDownloadStageProgress(stage, status, explicitPct = null) {
-    if (status === 'done' || status === 'error') return 100;
+function getDownloadStageRange(stage, status, explicitPct = null) {
+    if (status === 'done' || status === 'error') return { floor: 100, ceil: 100 };
     if (typeof explicitPct === 'number' && Number.isFinite(explicitPct)) {
-        return Math.max(2, Math.min(99, Math.round(explicitPct)));
+        const floor = Math.max(2, Math.min(98, explicitPct));
+        const ceil = Math.min(98, floor + Math.max(3, Math.min(12, (100 - floor) * 0.35)));
+        return { floor, ceil };
     }
-    if (stage === 'uploading') return 85;
-    if (stage === 'downloading') return 60;
-    if (stage === 'searching') return 30;
-    return 15;
+    if (stage === 'uploading') return { floor: 80, ceil: 96 };
+    if (stage === 'downloading') return { floor: 46, ceil: 78 };
+    if (stage === 'searching') return { floor: 20, ceil: 44 };
+    return { floor: 6, ceil: 18 };
+}
+
+function stopDownloadBannerAnim() {
+    if (dlBannerRafId !== null) {
+        cancelAnimationFrame(dlBannerRafId);
+        dlBannerRafId = null;
+    }
+    dlBannerLastTs = 0;
+}
+
+function applyDownloadBannerVisual(pct, isError = false) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    if (downloadBannerFill) downloadBannerFill.style.width = `${clamped.toFixed(2)}%`;
+    if (downloadBannerPct) {
+        downloadBannerPct.textContent = isError ? '!' : `${Math.round(clamped)}%`;
+    }
+}
+
+function tickDownloadBanner(ts) {
+    dlBannerRafId = null;
+    if (dlBannerMode === 'idle') return;
+
+    const dt = dlBannerLastTs ? Math.min(0.05, (ts - dlBannerLastTs) / 1000) : 0.016;
+    dlBannerLastTs = ts;
+
+    if (dlBannerMode === 'done' || dlBannerMode === 'error') {
+        const diff = 100 - dlVisualPct;
+        if (diff < 0.35) {
+            dlVisualPct = 100;
+            applyDownloadBannerVisual(100, dlBannerMode === 'error');
+            return;
+        }
+        dlVisualPct += diff * Math.min(1, dt * 14);
+        applyDownloadBannerVisual(dlVisualPct, dlBannerMode === 'error');
+        dlBannerRafId = requestAnimationFrame(tickDownloadBanner);
+        return;
+    }
+
+    // Active download: fast ease toward real stage floor, then gentle asymptotic trickle toward stage ceiling
+    if (dlVisualPct < dlTargetPct) {
+        dlVisualPct += (dlTargetPct - dlVisualPct) * Math.min(1, dt * 7.5);
+        if (dlTargetPct - dlVisualPct < 0.15) dlVisualPct = dlTargetPct;
+    } else if (dlVisualPct < dlCeilingPct) {
+        const remaining = dlCeilingPct - dlVisualPct;
+        dlVisualPct += Math.max(0.25, remaining * 0.42) * dt;
+        if (dlVisualPct > dlCeilingPct) dlVisualPct = dlCeilingPct;
+    }
+
+    applyDownloadBannerVisual(dlVisualPct, false);
+    dlBannerRafId = requestAnimationFrame(tickDownloadBanner);
+}
+
+function startDownloadBannerAnim() {
+    if (dlBannerRafId === null) {
+        dlBannerLastTs = 0;
+        dlBannerRafId = requestAnimationFrame(tickDownloadBanner);
+    }
 }
 
 function renderDownloadBanner(completedEntry = null) {
@@ -47,33 +112,63 @@ function renderDownloadBanner(completedEntry = null) {
             clearTimeout(downloadBannerHideTimer);
             downloadBannerHideTimer = null;
         }
-        const avgPct = Math.round(
-            activeEntries.reduce((sum, st) => sum + getDownloadStageProgress(st.stage, st.status, st.pct), 0) / activeEntries.length
-        );
-        downloadBanner.classList.add('visible');
+        const wasIdle = dlBannerMode !== 'active';
+        let floorSum = 0;
+        let ceilSum = 0;
+        for (const st of activeEntries) {
+            const range = getDownloadStageRange(st.stage, st.status, st.pct);
+            floorSum += range.floor;
+            ceilSum += range.ceil;
+        }
+        const avgFloor = floorSum / activeEntries.length;
+        const avgCeil = ceilSum / activeEntries.length;
+
+        if (wasIdle) {
+            dlVisualPct = Math.min(avgFloor, 4);
+        }
+        dlTargetPct = Math.max(dlTargetPct, avgFloor);
+        dlCeilingPct = Math.max(dlTargetPct, avgCeil);
+        dlBannerMode = 'active';
+
+        downloadBanner.classList.add('visible', 'is-active');
         downloadBanner.classList.remove('is-done', 'is-error');
-        if (downloadBannerFill) downloadBannerFill.style.width = `${avgPct}%`;
-        if (downloadBannerPct) downloadBannerPct.textContent = `${avgPct}%`;
+        applyDownloadBannerVisual(dlVisualPct, false);
+        startDownloadBannerAnim();
         return;
     }
 
     if (completedEntry && !isDiscoverOpen) {
         if (downloadBannerHideTimer) clearTimeout(downloadBannerHideTimer);
         const isErr = completedEntry.status === 'error';
+        dlBannerMode = isErr ? 'error' : 'done';
+        dlTargetPct = 100;
+        dlCeilingPct = 100;
+
         downloadBanner.classList.add('visible');
+        downloadBanner.classList.remove('is-active');
         downloadBanner.classList.toggle('is-done', !isErr);
         downloadBanner.classList.toggle('is-error', isErr);
-        if (downloadBannerFill) downloadBannerFill.style.width = '100%';
-        if (downloadBannerPct) downloadBannerPct.textContent = isErr ? '!' : '100%';
+        startDownloadBannerAnim();
+
         downloadBannerHideTimer = setTimeout(() => {
             downloadBannerHideTimer = null;
-            downloadBanner.classList.remove('visible', 'is-done', 'is-error');
+            stopDownloadBannerAnim();
+            dlBannerMode = 'idle';
+            dlVisualPct = 0;
+            dlTargetPct = 0;
+            dlCeilingPct = 0;
+            downloadBanner.classList.remove('visible', 'is-active', 'is-done', 'is-error');
         }, isErr ? 2200 : 1200);
         return;
     }
 
     if (!downloadBannerHideTimer) {
-        downloadBanner.classList.remove('visible', 'is-done', 'is-error');
+        stopDownloadBannerAnim();
+        dlBannerMode = 'idle';
+        dlVisualPct = 0;
+        dlTargetPct = 0;
+        dlCeilingPct = 0;
+        downloadBanner.classList.remove('visible', 'is-active', 'is-done', 'is-error');
     }
 }
 

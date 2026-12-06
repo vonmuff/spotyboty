@@ -3745,11 +3745,32 @@ body.reduced-motion .discover-card-enter {
 }
 
 .download-banner-fill {
+    position: relative;
     width: 0%;
     height: 100%;
     border-radius: 999px;
     background: var(--accent);
-    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    overflow: hidden;
+    will-change: width;
+}
+
+.download-banner.is-active .download-banner-fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.38) 50%,
+        transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: dlBannerSheen 1.4s ease-in-out infinite;
+}
+
+@keyframes dlBannerSheen {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
 }
 
 .download-banner.is-error .download-banner-fill {
