@@ -2176,6 +2176,15 @@ body.compact-list .icon-btn {
 body.vinyl-cover .fp-art-box {
     border-radius: 50%;
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62), 0 0 0 5px rgba(255, 255, 255, 0.08);
+    touch-action: none;
+    cursor: grab;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+body.vinyl-cover .fp-art-box.vinyl-grabbed {
+    cursor: grabbing;
+    transform: scale(0.985);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72), 0 0 0 6px rgba(255, 255, 255, 0.14);
 }
 
 :root[data-fp-theme="light"] body.vinyl-cover .fp-art-box {
@@ -2215,17 +2224,7 @@ body.vinyl-cover .fp-art-box::after {
 
 body.vinyl-cover .fp-art-box img {
     border-radius: 50%;
-    animation: vinylSpin 20s linear infinite;
-    animation-play-state: paused;
-}
-
-body.vinyl-cover .fp-art-box.playing img {
-    animation-play-state: running;
-}
-
-@keyframes vinylSpin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    will-change: transform;
 }
 
 /* ===== Marquee Off & Reduced Motion ===== */

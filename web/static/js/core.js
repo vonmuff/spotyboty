@@ -351,6 +351,7 @@ function applyUserSettings() {
     document.body.classList.toggle('reduced-motion', Boolean(userSettings.reducedMotion));
     applyTelegramTheme();
     if (typeof syncAmbientRuntime === 'function') syncAmbientRuntime();
+    if (typeof syncVinylTurntableRuntime === 'function') syncVinylTurntableRuntime();
 }
 
 const initData = tg.initData || '';
