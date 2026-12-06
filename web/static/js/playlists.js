@@ -982,13 +982,38 @@ addTracksSaveBtn.addEventListener('click', async () => {
 });
 
 async function loadPlaylist() {
-    renderSkeleton();
     await initOfflineStore();
+
+    // 1. Мгновенно показываем сохранённый снапшот из IndexedDB (0 мс, без мелькания скелетонов)
+    let renderedFromSnapshot = false;
+    const snap = await loadOfflineLibrarySnapshot();
+    if (snap && Array.isArray(snap.tracks) && snap.tracks.length > 0) {
+        allTracks = snap.tracks;
+        userPlaylists = Array.isArray(snap.playlists) ? snap.playlists : [];
+        renderPlaylistTabs();
+        filteredTracks = getSortedTracks(getTracksForActivePlaylist());
+        renderTracks({ animateEntrance: false });
+        restoreLastTrackIfEnabled();
+        renderedFromSnapshot = true;
+    }
+
+    // 2. Если кэша ещё нет — показываем скелетон только при реально долгой загрузке (>350 мс)
+    let skeletonTimer = null;
+    if (!renderedFromSnapshot) {
+        skeletonTimer = setTimeout(() => {
+            if (!allTracks.length && trackListEl && !trackListEl.children.length) {
+                renderSkeleton();
+            }
+        }, 350);
+    }
+
     try {
         const [resTracks, resPlaylists] = await Promise.all([
             fetch('/api/playlist', { headers: authHeaders(), credentials: 'same-origin' }),
             fetch('/api/playlists', { headers: authHeaders(), credentials: 'same-origin' }),
         ]);
+        clearTimeout(skeletonTimer);
+
         if (resTracks.status === 401) {
             trackListEl.innerHTML = `<div class="empty-state">Откройте плейлист в Telegram-боте или получите ссылку для входа командой <b>/app</b>.</div>`;
             return;
@@ -997,28 +1022,28 @@ async function loadPlaylist() {
             throw new Error(`HTTP ${resTracks.status}`);
         }
         const data = await resTracks.json();
-        allTracks = data.tracks || [];
-        if (resPlaylists.ok) {
-            const plData = await resPlaylists.json();
-            userPlaylists = plData.playlists || [];
-        }
+        const nextTracks = data.tracks || [];
+        const nextPlaylists = resPlaylists.ok ? ((await resPlaylists.json()).playlists || []) : userPlaylists;
+
+        const tracksChanged = !renderedFromSnapshot || getTracksSignature(nextTracks) !== getTracksSignature(allTracks);
+        const playlistsChanged = !renderedFromSnapshot || JSON.stringify(nextPlaylists) !== JSON.stringify(userPlaylists);
+
+        allTracks = nextTracks;
+        userPlaylists = nextPlaylists;
         setOfflineMode(false);
         saveOfflineLibrarySnapshot(allTracks, userPlaylists);
-        renderPlaylistTabs();
-        filteredTracks = getSortedTracks(getTracksForActivePlaylist());
-        renderTracks({ animateEntrance: true });
+
+        if (tracksChanged || playlistsChanged) {
+            renderPlaylistTabs();
+            filteredTracks = getSortedTracks(getTracksForActivePlaylist());
+            renderTracks({ animateEntrance: !renderedFromSnapshot });
+        }
         restoreLastTrackIfEnabled();
         startPlaylistLiveSync();
     } catch (err) {
-        const snap = await loadOfflineLibrarySnapshot();
-        if (snap && Array.isArray(snap.tracks) && snap.tracks.length > 0) {
-            allTracks = snap.tracks;
-            userPlaylists = Array.isArray(snap.playlists) ? snap.playlists : [];
+        clearTimeout(skeletonTimer);
+        if (renderedFromSnapshot) {
             setOfflineMode(true);
-            renderPlaylistTabs();
-            filteredTracks = getSortedTracks(getTracksForActivePlaylist());
-            renderTracks({ animateEntrance: true });
-            restoreLastTrackIfEnabled();
         } else {
             trackListEl.innerHTML = `<div class="empty-state">Нет подключения к интернету и нет сохранённых оффлайн-треков</div>`;
         }
