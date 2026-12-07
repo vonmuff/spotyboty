@@ -1,5 +1,4 @@
 import asyncio
-import glob
 import logging
 import os
 import tempfile
@@ -17,15 +16,18 @@ from bot.config import ADMIN_ID, DB_PATH, DOWNLOAD_TIMEOUT, STORAGE_CHAT_ID, TOP
 from bot.handlers.downloads import process_and_send_download, process_direct_url_download
 from services.cache import (
     DOWNLOAD_SEMAPHORE,
-    build_spotdl_cmd,
     find_blacklisted_artist,
     find_cached_track,
     get_cookies_path,
-    get_subprocess_env,
     parse_filename_meta,
     remove_cached_cover,
 )
-from services.downloader import download_cover_bytes, download_track_fast_sync, save_cover_to_cache
+from services.downloader import (
+    download_cover_bytes,
+    download_track_fast_sync,
+    download_ytsearch_fallback_sync,
+    save_cover_to_cache,
+)
 from services.monitor import build_server_report
 from services.spotify import (
     discover_spotify_tracks_sync,
@@ -465,33 +467,29 @@ async def _run_seed_job(
                         )
 
                         if not file_path or not os.path.isfile(file_path):
-                            cmd = build_spotdl_cmd(url, temp_dir)
-                            proc = await asyncio.create_subprocess_exec(
-                                *cmd,
-                                stdout=asyncio.subprocess.PIPE,
-                                stderr=asyncio.subprocess.PIPE,
-                                env=get_subprocess_env(),
-                            )
                             try:
-                                await asyncio.wait_for(proc.communicate(), timeout=DOWNLOAD_TIMEOUT)
+                                file_path = await asyncio.wait_for(
+                                    asyncio.to_thread(
+                                        download_ytsearch_fallback_sync,
+                                        f"{track['performer']} - {track['title']}",
+                                        temp_dir,
+                                        track["title"],
+                                        track["performer"],
+                                        get_cookies_path(),
+                                    ),
+                                    timeout=DOWNLOAD_TIMEOUT,
+                                )
                             except asyncio.TimeoutError:
-                                proc.kill()
-                                await proc.wait()
                                 failed += 1
                                 _seed_state.update(processed=idx, failed=failed)
                                 await _update_status()
                                 continue
 
-                            files = [
-                                f for f in glob.glob(os.path.join(temp_dir, "*.*"))
-                                if not f.endswith(".part") and not f.endswith(".ytdl")
-                            ]
-                            if not files:
+                            if not file_path or not os.path.isfile(file_path):
                                 failed += 1
                                 _seed_state.update(processed=idx, failed=failed)
                                 await _update_status()
                                 continue
-                            file_path = files[0]
 
                         f_title, f_perf = parse_filename_meta(file_path)
                         if find_blacklisted_artist(f_perf):
@@ -690,26 +688,48 @@ async def cmd_preload(message: types.Message):
         async with DOWNLOAD_SEMAPHORE:
             with tempfile.TemporaryDirectory() as temp_dir:
                 try:
-                    cmd = build_spotdl_cmd(query, temp_dir)
-                    proc = await asyncio.create_subprocess_exec(
-                        *cmd,
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE,
-                        env=get_subprocess_env(),
-                    )
-                    try:
-                        await asyncio.wait_for(proc.communicate(), timeout=DOWNLOAD_TIMEOUT)
-                    except asyncio.TimeoutError:
-                        proc.kill()
-                        await proc.wait()
-                        continue
-                    files = [
-                        f for f in glob.glob(os.path.join(temp_dir, "*.*"))
-                        if not f.endswith(".part") and not f.endswith(".ytdl")
-                    ]
-                    if files:
-                        f_title, f_perf = parse_filename_meta(files[0])
-                        sent_msg = await message.answer_audio(audio=FSInputFile(files[0]), disable_notification=True)
+                    file_path = None
+                    if meta and meta.get("type") == "track":
+                        try:
+                            file_path = await asyncio.wait_for(
+                                asyncio.to_thread(
+                                    download_track_fast_sync,
+                                    meta["title"],
+                                    meta["performer"],
+                                    temp_dir,
+                                    meta.get("duration_sec") or None,
+                                    get_cookies_path(),
+                                    None,
+                                    meta.get("isrc"),
+                                    meta.get("album"),
+                                ),
+                                timeout=DOWNLOAD_TIMEOUT,
+                            )
+                        except asyncio.TimeoutError:
+                            file_path = None
+                    if not file_path or not os.path.isfile(file_path):
+                        try:
+                            file_path = await asyncio.wait_for(
+                                asyncio.to_thread(
+                                    download_ytsearch_fallback_sync,
+                                    query,
+                                    temp_dir,
+                                    meta["title"] if meta else None,
+                                    meta["performer"] if meta else None,
+                                    get_cookies_path(),
+                                ),
+                                timeout=DOWNLOAD_TIMEOUT,
+                            )
+                        except asyncio.TimeoutError:
+                            continue
+                    if file_path and os.path.isfile(file_path):
+                        f_title, f_perf = parse_filename_meta(file_path)
+                        sent_msg = await message.answer_audio(
+                            audio=FSInputFile(file_path),
+                            title=(meta["title"] if meta else None) or f_title,
+                            performer=(meta["performer"] if meta else None) or f_perf,
+                            disable_notification=True,
+                        )
                         title = sent_msg.audio.title or f_title
                         performer = sent_msg.audio.performer or f_perf
                         async with aiosqlite.connect(DB_PATH) as conn:

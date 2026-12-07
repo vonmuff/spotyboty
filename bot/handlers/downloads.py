@@ -1,5 +1,4 @@
 import asyncio
-import glob
 import logging
 import os
 import tempfile
@@ -13,7 +12,6 @@ from aiogram.enums import ChatAction
 from aiogram.types import BufferedInputFile, FSInputFile
 
 from bot.config import (
-    ADMIN_ID,
     COLLECTION_DOWNLOAD_TIMEOUT,
     DB_PATH,
     DOWNLOAD_TIMEOUT,
@@ -24,22 +22,25 @@ from bot.keyboards import get_playlist_keyboard
 from services.cache import (
     DOWNLOAD_SEMAPHORE,
     alias_cached_cover,
-    build_spotdl_cmd,
     find_blacklisted_artist,
     find_cached_track,
     get_cookies_path,
-    get_subprocess_env,
     parse_filename_meta,
 )
 from services.downloader import (
     download_cover_bytes,
     download_direct_url_sync,
     download_track_fast_sync,
+    download_ytsearch_fallback_sync,
     inspect_direct_url_sync,
     measure_loudness_lufs_sync,
     save_cover_to_cache,
 )
-from services.spotify import inspect_spotify_metadata_sync, parse_spotify_url
+from services.spotify import (
+    inspect_spotify_collection_tracks_sync,
+    inspect_spotify_metadata_sync,
+    parse_spotify_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +216,7 @@ async def process_and_send_download(
                         )
                     except asyncio.TimeoutError:
                         fast_file, cover_bytes, thumb_bytes = None, None, None
-                        logger.warning("Fast download timed out for %r, falling back to spotdl", clean_query)
+                        logger.warning("Fast download timed out for %r, falling back to ytsearch", clean_query)
                     except Exception as e:
                         fast_file, cover_bytes, thumb_bytes = None, None, None
                         logger.warning("Fast download error for %r: %s", clean_query, e)
@@ -293,55 +294,128 @@ async def process_and_send_download(
                     except Exception:
                         pass
 
-                cmd = build_spotdl_cmd(clean_query, temp_dir)
-                process = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    env=get_subprocess_env(),
+                parsed_sp = parse_spotify_url(clean_query)
+                is_collection = (meta and meta.get("type") in ("album", "playlist")) or (
+                    parsed_sp is not None and parsed_sp[0] in ("album", "playlist")
                 )
 
-                async def progress_updater():
-                    last_count = -1
-                    while process.returncode is None:
-                        await asyncio.sleep(4)
-                        current_files = len([
-                            f for f in glob.glob(os.path.join(temp_dir, "*.*"))
-                            if not f.endswith(".part") and not f.endswith(".ytdl")
-                        ])
-                        if current_files != last_count and current_files > 0:
+                downloaded_files: list[str] = []
+                fallback_cover_bytes: Optional[bytes] = None
+
+                if is_collection and parsed_sp:
+                    col_kind, col_id = parsed_sp
+                    col_data = await asyncio.to_thread(
+                        inspect_spotify_collection_tracks_sync,
+                        col_kind,
+                        col_id,
+                        MAX_COLLECTION_TRACKS,
+                    )
+                    col_tracks = (col_data or {}).get("tracks") or []
+                    if not col_tracks:
+                        err_msg = (col_data or {}).get("error") or "❌ Не удалось получить треки плейлиста или альбома."
+                        await status_msg.edit_text(err_msg)
+                        return
+
+                    total_col = len(col_tracks)
+                    deadline = time.monotonic() + COLLECTION_DOWNLOAD_TIMEOUT
+                    cookies_path = get_cookies_path()
+                    last_ui_update = 0.0
+
+                    for idx, tr in enumerate(col_tracks, 1):
+                        if time.monotonic() >= deadline:
+                            break
+                        t_title = tr.get("title") or "Track"
+                        t_perf = tr.get("performer") or "Spotify"
+                        if find_blacklisted_artist(t_perf):
+                            continue
+
+                        per_track_timeout = min(DOWNLOAD_TIMEOUT, max(10, int(deadline - time.monotonic())))
+                        f_path = None
+                        try:
+                            f_path = await asyncio.wait_for(
+                                asyncio.to_thread(
+                                    download_track_fast_sync,
+                                    t_title,
+                                    t_perf,
+                                    temp_dir,
+                                    tr.get("duration_sec") or None,
+                                    cookies_path,
+                                    None,
+                                    tr.get("isrc"),
+                                    tr.get("album"),
+                                ),
+                                timeout=per_track_timeout,
+                            )
+                        except (asyncio.TimeoutError, Exception):
+                            f_path = None
+
+                        if not f_path or not os.path.isfile(f_path):
+                            rem = max(10, int(deadline - time.monotonic()))
                             try:
-                                await status_msg.edit_text(f"{status_text}\n📥 Уже скачано файлов: {current_files} ...")
-                                last_count = current_files
+                                f_path = await asyncio.wait_for(
+                                    asyncio.to_thread(
+                                        download_ytsearch_fallback_sync,
+                                        f"{t_perf} - {t_title}",
+                                        temp_dir,
+                                        t_title,
+                                        t_perf,
+                                        cookies_path,
+                                    ),
+                                    timeout=min(DOWNLOAD_TIMEOUT, rem),
+                                )
+                            except (asyncio.TimeoutError, Exception):
+                                f_path = None
+
+                        if f_path and os.path.isfile(f_path):
+                            downloaded_files.append(f_path)
+
+                        now_m = time.monotonic()
+                        if now_m - last_ui_update >= 3.0 or idx == total_col:
+                            last_ui_update = now_m
+                            try:
+                                await status_msg.edit_text(
+                                    f"{status_text}\n📥 Скачано {len(downloaded_files)} из {total_col}..."
+                                )
                             except Exception:
                                 pass
+                else:
+                    if meta and meta.get("title") and meta.get("performer"):
+                        search_q = f"{meta['performer']} - {meta['title']}"
+                        fb_title = meta["title"]
+                        fb_perf = meta["performer"]
+                    elif parsed_sp:
+                        await status_msg.edit_text("❌ Не удалось получить название трека по ссылке Spotify.")
+                        return
+                    else:
+                        search_q = clean_query
+                        fb_title = None
+                        fb_perf = None
 
-                updater_task = asyncio.create_task(progress_updater())
-                is_collection = (meta and meta.get("type") in ("album", "playlist")) or (
-                    parse_spotify_url(clean_query) is not None and parse_spotify_url(clean_query)[0] in ("album", "playlist")
-                )
-                timeout_sec = COLLECTION_DOWNLOAD_TIMEOUT if is_collection else DOWNLOAD_TIMEOUT
+                    try:
+                        f_path, fallback_cover_bytes = await asyncio.wait_for(
+                            asyncio.gather(
+                                asyncio.to_thread(
+                                    download_ytsearch_fallback_sync,
+                                    search_q,
+                                    temp_dir,
+                                    fb_title,
+                                    fb_perf,
+                                    get_cookies_path(),
+                                ),
+                                download_cover_bytes(meta.get("cover_url") if meta else None),
+                            ),
+                            timeout=DOWNLOAD_TIMEOUT,
+                        )
+                    except asyncio.TimeoutError:
+                        await status_msg.edit_text(
+                            "⏱ Превышено время ожидания скачивания. Попробуй еще раз позже или выбери отдельный трек."
+                        )
+                        return
 
-                try:
-                    stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                        process.communicate(),
-                        timeout=timeout_sec,
-                    )
-                except asyncio.TimeoutError:
-                    process.kill()
-                    await process.wait()
-                    await status_msg.edit_text(
-                        "⏱ Превышено время ожидания скачивания. Попробуй еще раз позже или выбери отдельный трек."
-                    )
-                    return
-                finally:
-                    updater_task.cancel()
+                    if f_path and os.path.isfile(f_path):
+                        downloaded_files.append(f_path)
 
                 download_time = round(time.time() - start_time, 2)
-                downloaded_files = [
-                    f for f in glob.glob(os.path.join(temp_dir, "*.*"))
-                    if not f.endswith(".part") and not f.endswith(".ytdl")
-                ]
 
                 if downloaded_files:
                     safe_files = []
@@ -370,21 +444,37 @@ async def process_and_send_download(
                     if len(safe_files) == 1:
                         file_path = safe_files[0]
                         f_title, f_perf = parse_filename_meta(file_path)
+                        title = (meta["title"] if meta else None) or f_title
+                        performer = (meta["performer"] if meta else None) or f_perf
+                        thumbnail = (
+                            BufferedInputFile(fallback_cover_bytes, filename="cover.jpg")
+                            if fallback_cover_bytes
+                            and fallback_cover_bytes[:2] == b"\xff\xd8"
+                            and len(fallback_cover_bytes) <= 200 * 1024
+                            else None
+                        )
 
                         lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, file_path))
                         sent_msg = await target_message.answer_audio(
                             audio=FSInputFile(file_path),
+                            title=title,
+                            performer=performer,
+                            duration=(meta.get("duration_sec") or None) if meta else None,
+                            thumbnail=thumbnail,
                             caption=f"⏱ Загружено с нуля за {download_time} сек.",
                         )
                         lufs = await lufs_task
                         file_id = sent_msg.audio.file_id
-                        title = sent_msg.audio.title or (meta["title"] if meta else None) or f_title
-                        performer = sent_msg.audio.performer or (meta["performer"] if meta else None) or f_perf
+                        saved_title = sent_msg.audio.title or title
+                        saved_perf = sent_msg.audio.performer or performer
+
+                        if fallback_cover_bytes:
+                            save_cover_to_cache(file_id, fallback_cover_bytes)
 
                         async with aiosqlite.connect(DB_PATH) as conn:
                             await conn.execute(
                                 "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
-                                (cache_key, file_id, title, performer),
+                                (cache_key, file_id, saved_title, saved_perf),
                             )
                             if lufs is not None:
                                 await conn.execute(
@@ -438,15 +528,8 @@ async def process_and_send_download(
 
                     await status_msg.delete()
                 else:
-                    out_str = (
-                        stdout_bytes.decode("utf-8", errors="ignore") + "\n" + stderr_bytes.decode("utf-8", errors="ignore")
-                    ).strip()
-                    logger.warning("spotdl returned no files for query=%r:\n%s", clean_query, out_str)
-                    if user_id == ADMIN_ID and out_str:
-                        short_err = out_str[-600:]
-                        await status_msg.edit_text(f"❌ Ничего не найдено.\n\n🛠 Лог для админа:\n{short_err}")
-                    else:
-                        await status_msg.edit_text("❌ Ничего не найдено.")
+                    logger.warning("Fallback downloader returned no files for query=%r", clean_query)
+                    await status_msg.edit_text("❌ Ничего не найдено.")
             except Exception as e:
                 logger.exception("Download processing error for query=%r", clean_query)
                 await status_msg.edit_text(f"❌ Ошибка: {e}")

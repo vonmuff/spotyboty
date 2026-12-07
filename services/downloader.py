@@ -190,7 +190,7 @@ def find_ytmusic_video_id(
     Ищет наиболее точный videoId трека на YouTube Music:
       1) Сначала по ISRC-коду (точная официальная студийная запись).
       2) Затем текстовым поиском с умным скорингом и фильтром от ремиксов/каверов/лайвов.
-      3) Если ни один кандидат не прошёл порог уверенности — возвращает None (для fallback на spotdl).
+      3) Если ни один кандидат не прошёл порог уверенности — возвращает None (для fallback на ytsearch).
     """
     ytm = get_ytmusic_client()
 
@@ -251,7 +251,7 @@ def find_ytmusic_video_id(
         return best_video_id
 
     logger.info(
-        "No confident YTMusic match for %r (best_score=%.1f < %.1f), falling back to spotdl",
+        "No confident YTMusic match for %r (best_score=%.1f < %.1f), falling back to ytsearch",
         query,
         best_score,
         MIN_MATCH_SCORE,
@@ -336,7 +336,7 @@ def download_track_fast_sync(
 ) -> Optional[str]:
     """
     Быстрое скачивание одиночного трека в памяти через ytmusicapi + yt-dlp (m4a без перекодировки).
-    Возвращает путь к скачанному файлу или None (для fallback на spotdl).
+    Возвращает путь к скачанному файлу или None (для fallback на ytsearch).
     """
     def _report(stage: str):
         if stage_callback:
@@ -574,6 +574,80 @@ def download_direct_url_sync(
                 return final_path
     except Exception as e:
         logger.warning("Direct URL download failed (%s): %s", url, e)
+        check_ytdlp_error_for_cookies(str(e))
+
+    return None
+
+
+def download_ytsearch_fallback_sync(
+    query: str,
+    temp_dir: str,
+    title: Optional[str] = None,
+    performer: Optional[str] = None,
+    cookies_path: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Резервный загрузчик через yt-dlp (ytsearch1:), когда YTMusic не дал уверенного совпадения
+    или нужно скачать трек по произвольному текстовому запросу без spotdl.
+    """
+    clean_q = (query or "").strip()
+    if not clean_q:
+        return None
+
+    if title and performer:
+        safe_base = _sanitize_filename(f"{performer} - {title}")
+        outtmpl = os.path.join(temp_dir, f"{safe_base}.%(ext)s")
+    else:
+        outtmpl = os.path.join(temp_dir, "%(title).120s.%(ext)s")
+
+    ydl_opts = {
+        "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
+        "outtmpl": outtmpl,
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "nocheckcertificate": True,
+        "cachedir": YTDLP_CACHE_DIR,
+        "concurrent_fragment_downloads": 4,
+        "js_runtimes": {"node": {}},
+        "socket_timeout": 15,
+        "retries": 2,
+        "max_filesize": 48 * 1024 * 1024,
+    }
+    if cookies_path and os.path.isfile(cookies_path):
+        ydl_opts["cookiefile"] = cookies_path
+
+    search_expr = f"ytsearch1:{clean_q}"
+    t_start = time.monotonic()
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(search_expr, download=True)
+            if not info:
+                return None
+            if isinstance(info, dict) and info.get("entries"):
+                entries = [e for e in info["entries"] if e]
+                if not entries:
+                    return None
+                info = entries[0]
+
+            downloaded_path = ydl.prepare_filename(info)
+            if not os.path.isfile(downloaded_path):
+                for fname in os.listdir(temp_dir):
+                    full = os.path.join(temp_dir, fname)
+                    if os.path.isfile(full) and not fname.endswith((".part", ".ytdl", ".jpg")):
+                        downloaded_path = full
+                        break
+            if os.path.isfile(downloaded_path):
+                final_path = _ensure_telegram_compatible_audio(downloaded_path, temp_dir)
+                logger.info(
+                    "ytsearch fallback downloaded %r in %.2fs -> %s",
+                    clean_q,
+                    time.monotonic() - t_start,
+                    os.path.basename(final_path),
+                )
+                return final_path
+    except Exception as e:
+        logger.warning("ytsearch fallback failed (%r): %s", clean_q, e)
         check_ytdlp_error_for_cookies(str(e))
 
     return None

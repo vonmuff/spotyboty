@@ -19,8 +19,6 @@ from bot.config import (
     BLACKLIST_FILE,
     COOKIES_FILE,
     COVERS_DIR,
-    SPOTIPY_CLIENT_ID,
-    SPOTIPY_CLIENT_SECRET,
 )
 
 DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
@@ -265,31 +263,8 @@ def get_cookies_path() -> Optional[str]:
     return fallback if os.path.isfile(fallback) else None
 
 
-def build_spotdl_cmd(query: str, temp_dir: str) -> list[str]:
-    """Формирует консольную команду spotdl с автопоиском бинарника."""
-    venv_spotdl = os.path.join(os.path.dirname(sys.executable), "spotdl")
-    spotdl_bin = venv_spotdl if os.path.isfile(venv_spotdl) else (shutil.which("spotdl") or "spotdl")
-
-    client_id = SPOTIPY_CLIENT_ID.strip() if SPOTIPY_CLIENT_ID else ""
-    client_secret = SPOTIPY_CLIENT_SECRET.strip() if SPOTIPY_CLIENT_SECRET else ""
-
-    cmd = [
-        spotdl_bin,
-        query,
-        "--output", temp_dir,
-        "--client-id", client_id,
-        "--client-secret", client_secret,
-    ]
-
-    cookies_path = get_cookies_path()
-    if cookies_path:
-        cmd.extend(["--cookie-file", cookies_path])
-
-    return cmd
-
-
 def parse_filename_meta(file_path: str) -> tuple[str, str]:
-    """Извлекает исполнителя и название из имени файла spotdl (Artist - Title.mp3)."""
+    """Извлекает исполнителя и название из имени аудиофайла (Artist - Title.ext)."""
     base = os.path.splitext(os.path.basename(file_path))[0]
     if " - " in base:
         performer, title = base.split(" - ", 1)
