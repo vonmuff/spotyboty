@@ -1048,7 +1048,7 @@ const optWaveformSeek = document.getElementById('optWaveformSeek');
 const waveformStyleSection = document.getElementById('waveformStyleSection');
 const waveformStyleSegment = document.getElementById('waveformStyleSegment');
 const fpWaveform = document.getElementById('fpWaveform');
-const WAVEFORM_POINTS = 64;
+const WAVEFORM_POINTS = 96;
 const waveformCache = new Map();
 let waveformCanvas = null;
 let waveformCtx = null;
@@ -1107,36 +1107,77 @@ function _processWaveformPeaks(rawPeaks) {
         const ph = _buildPlaceholderPeaks();
         return { smooth: ph, sharp: ph };
     }
-    const sampled = new Float32Array(WAVEFORM_POINTS);
+
+    const srcLen = rawPeaks.length;
+    const isLegacyCompressed = srcLen <= 64;
+    const linear = new Float32Array(WAVEFORM_POINTS);
+
+    // Линейный ресэмплинг в WAVEFORM_POINTS (96) + декомпрессия старого 64-барного кэша (pow 0.72)
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
-        const idx = Math.min(rawPeaks.length - 1, Math.floor((i / WAVEFORM_POINTS) * rawPeaks.length));
-        sampled[i] = Math.max(0, Math.min(100, Number(rawPeaks[idx]) || 0));
+        const pos = (i / Math.max(1, WAVEFORM_POINTS - 1)) * Math.max(0, srcLen - 1);
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(srcLen - 1, i0 + 1);
+        const t = pos - i0;
+        const v0 = Math.max(0, Math.min(100, Number(rawPeaks[i0]) || 0));
+        const v1 = Math.max(0, Math.min(100, Number(rawPeaks[i1]) || 0));
+        const v = v0 * (1 - t) + v1 * t;
+        const norm01 = Math.max(0, Math.min(1, (v - 8) / 92));
+        linear[i] = isLegacyCompressed ? Math.pow(norm01, 1 / 0.72) : norm01;
     }
 
-    // Авто-контраст относительно 10-го и 95-го перцентилей трека (убирает «стену» на громком роке)
-    const sorted = Array.from(sampled).sort((a, b) => a - b);
-    const pLow = sorted[Math.floor(sorted.length * 0.1)] || 0;
-    const pHigh = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 100;
-    const span = Math.max(12, pHigh - pLow);
+    // 1. Глобальный контраст (5-й..98-й перцентиль трека: сохраняет тихие интро/куплеты и мощные припевы)
+    const sorted = Array.from(linear).sort((a, b) => a - b);
+    const pLow = sorted[Math.floor(sorted.length * 0.05)] || 0;
+    const pHigh = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] || 1;
+    const gSpan = Math.max(0.08, pHigh - pLow);
 
+    const globalNorm = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        globalNorm[i] = Math.max(0, Math.min(1, (linear[i] - pLow) / gSpan));
+    }
+
+    // 2. Локальный контраст (окно ±6 точек: проявляет акценты и переходы даже внутри громкого припева)
+    const win = 6;
+    const localNorm = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        let sum = 0;
+        let cnt = 0;
+        let maxDev = 0.04;
+        const start = Math.max(0, i - win);
+        const end = Math.min(WAVEFORM_POINTS - 1, i + win);
+        for (let j = start; j <= end; j++) {
+            sum += linear[j];
+            cnt++;
+        }
+        const mean = sum / Math.max(1, cnt);
+        for (let j = start; j <= end; j++) {
+            const d = Math.abs(linear[j] - mean);
+            if (d > maxDev) maxDev = d;
+        }
+        const rel = 0.5 + ((linear[i] - mean) / (maxDev * 2.1));
+        localNorm[i] = Math.max(0, Math.min(1, rel));
+    }
+
+    // 3. Смешиваем 62% глобальной динамики + 38% локальной и пропускаем через мягкую S-кривую
     const sharp = new Float32Array(WAVEFORM_POINTS);
-    const contrasted = new Float32Array(WAVEFORM_POINTS);
+    const blended = new Float32Array(WAVEFORM_POINTS);
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
-        // Жёсткий контраст для столбиков: реальные перепады от 10% до 100%
-        const sharpNorm = Math.max(0, Math.min(1, (sampled[i] - pLow) / span));
-        sharp[i] = Math.max(0.08, Math.min(1, 0.08 + 0.92 * Math.pow(sharpNorm, 1.55)));
-
-        const norm = Math.max(0, Math.min(1, (sampled[i] - pLow * 0.72) / (span + pLow * 0.28)));
-        contrasted[i] = 0.08 + 0.92 * Math.pow(norm, 1.85);
+        // Не раздуваем почти полную тишину (интро/аутро) локальным контрастом
+        const localWeight = 0.38 * Math.min(1, globalNorm[i] * 2.6);
+        const x = Math.max(0, Math.min(1, globalNorm[i] * (1 - localWeight) + localNorm[i] * localWeight));
+        // Smoothstep S-кривая для равномерного и выразительного распределения
+        const sCurve = x * x * (3 - 2 * x);
+        sharp[i] = Math.max(0.1, Math.min(1, 0.1 + 0.9 * (0.55 * sCurve + 0.45 * Math.pow(x, 1.35))));
+        blended[i] = Math.max(0.08, Math.min(1, 0.08 + 0.92 * sCurve));
     }
 
-    // Мягкое 3-точечное сглаживание для плавных кривых
+    // 4. Лёгкое сглаживание только для плавного силуэта/линий
     const smooth = new Float32Array(WAVEFORM_POINTS);
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
-        const prev = contrasted[Math.max(0, i - 1)];
-        const cur = contrasted[i];
-        const next = contrasted[Math.min(WAVEFORM_POINTS - 1, i + 1)];
-        let val = prev * 0.22 + cur * 0.56 + next * 0.22;
+        const prev = blended[Math.max(0, i - 1)];
+        const cur = blended[i];
+        const next = blended[Math.min(WAVEFORM_POINTS - 1, i + 1)];
+        let val = prev * 0.2 + cur * 0.6 + next * 0.2;
         if (i === 0 || i === WAVEFORM_POINTS - 1) val *= 0.45;
         else if (i === 1 || i === WAVEFORM_POINTS - 2) val *= 0.75;
         smooth[i] = Math.max(0.06, Math.min(1, val));
@@ -1276,7 +1317,7 @@ function _renderWaveformBarsStyle(ctx, w, h, playFrac, nowMs, rgb, isLight) {
     const playX = padX + playFrac * usableW;
     const count = WAVEFORM_POINTS;
     const step = usableW / count;
-    const barW = Math.max(1.8, Math.min(3.2, step * 0.56));
+    const barW = Math.max(1.4, Math.min(2.6, step * 0.56));
     const playIdx = playFrac * (count - 1);
     const phase = (nowMs || 0) * 0.0065;
 

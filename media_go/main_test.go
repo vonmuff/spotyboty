@@ -84,12 +84,12 @@ func TestComputeWaveformFromPCM(t *testing.T) {
 	writeSection(4096, 24000)
 	writeSection(4096, 8000)
 
-	peaks, err := computeWaveformFromPCM(&pcm, 64)
+	peaks, err := computeWaveformFromPCM(&pcm, WaveformBars)
 	if err != nil {
 		t.Fatalf("computeWaveformFromPCM: %v", err)
 	}
-	if len(peaks) != 64 {
-		t.Fatalf("expected 64 bars, got %d", len(peaks))
+	if len(peaks) != WaveformBars {
+		t.Fatalf("expected %d bars, got %d", WaveformBars, len(peaks))
 	}
 	for i, p := range peaks {
 		if p < 8 || p > 100 {
@@ -97,8 +97,8 @@ func TestComputeWaveformFromPCM(t *testing.T) {
 		}
 	}
 	// Loud middle section should clearly exceed quiet intro
-	if peaks[32] <= peaks[4] {
-		t.Fatalf("expected loud middle (%d) > quiet intro (%d)", peaks[32], peaks[4])
+	if peaks[WaveformBars/2] <= peaks[4] {
+		t.Fatalf("expected loud middle (%d) > quiet intro (%d)", peaks[WaveformBars/2], peaks[4])
 	}
 }
 

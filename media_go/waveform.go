@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const WaveformBars = 64
+const WaveformBars = 96
 
 type WaveformResponse struct {
 	Peaks        []int    `json:"peaks"`
@@ -150,9 +150,8 @@ func computeWaveformFromPCM(r io.Reader, bars int) ([]int, error) {
 		if norm > 1 {
 			norm = 1
 		}
-		// Light perceptual compression so quiet sections stay readable while drops still stand out
-		shaped := math.Pow(norm, 0.72)
-		pct := int(math.Round(8.0 + shaped*92.0))
+		// Linear amplitude mapping (no upward compression so loud rock/pop tracks keep dynamic contrast)
+		pct := int(math.Round(8.0 + norm*92.0))
 		if pct < 8 {
 			pct = 8
 		}
@@ -215,14 +214,25 @@ func (s *MediaServer) warmTrackAnalysis(fileID string) {
 	_, _ = s.getOrComputeWaveform(ctx, fileID)
 }
 
+func isValidWaveformCache(data []byte) bool {
+	if len(data) <= 2 {
+		return false
+	}
+	var cached WaveformResponse
+	if err := json.Unmarshal(data, &cached); err != nil {
+		return false
+	}
+	return len(cached.Peaks) == WaveformBars
+}
+
 func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) ([]byte, error) {
 	cachePath := s.waveformCachePath(fileID)
-	if data, err := os.ReadFile(cachePath); err == nil && len(data) > 2 {
+	if data, err := os.ReadFile(cachePath); err == nil && isValidWaveformCache(data) {
 		return data, nil
 	}
 
 	v, err, _ := s.waveformFlight.Do(fileID, func() (any, error) {
-		if data, err := os.ReadFile(cachePath); err == nil && len(data) > 2 {
+		if data, err := os.ReadFile(cachePath); err == nil && isValidWaveformCache(data) {
 			return data, nil
 		}
 
