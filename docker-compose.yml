@@ -1,5 +1,6 @@
 services:
   spotyboty:
+    image: ghcr.io/vonmuff/spotyboty:latest
     build: .
     container_name: spotyboty
     restart: unless-stopped
@@ -13,6 +14,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./lists:/app/lists:ro
+    mem_limit: 512m
 
   rooms_elixir:
     image: ghcr.io/vonmuff/spotyboty-rooms:latest
