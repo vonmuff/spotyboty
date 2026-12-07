@@ -1159,42 +1159,42 @@ function _sampleLiveWaveformEnergy(nowMs) {
     return 0.18 + 0.14 * Math.sin(nowMs * 0.0055);
 }
 
-function _traceSmoothCurve(ctx, pts, baselineY, mirrorScale) {
-    const n = pts.length;
-    if (n < 2) return;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, baselineY);
-    ctx.lineTo(pts[0].x, baselineY - pts[0].amp * mirrorScale);
-    for (let i = 0; i < n - 1; i++) {
-        const p0 = pts[i];
-        const p1 = pts[i + 1];
-        const midX = (p0.x + p1.x) * 0.5;
-        const y0 = baselineY - p0.amp * mirrorScale;
-        const y1 = baselineY - p1.amp * mirrorScale;
-        const midY = (y0 + y1) * 0.5;
-        ctx.quadraticCurveTo(p0.x, y0, midX, midY);
-    }
-    const last = pts[n - 1];
-    ctx.lineTo(last.x, baselineY - last.amp * mirrorScale);
-    ctx.lineTo(last.x, baselineY);
-    ctx.closePath();
+function _samplePeakAt(peaks, frac) {
+    const pos = Math.max(0, Math.min(1, frac)) * (WAVEFORM_POINTS - 1);
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(WAVEFORM_POINTS - 1, i0 + 1);
+    const t = pos - i0;
+    return peaks[i0] * (1 - t) + peaks[i1] * t;
 }
 
-function _strokeSmoothTop(ctx, pts, baselineY) {
-    const n = pts.length;
-    if (n < 2) return;
+function _drawRibbonWave(ctx, xStart, xEnd, midY, maxAmp, freq, phase, ampScale, peaks, playX, liveEnergy, scrubAmt) {
+    if (xEnd <= xStart + 0.5) return;
+    const span = xEnd - xStart;
+    const steps = Math.max(24, Math.min(160, Math.round(span / 2.2)));
+    const totalW = Math.max(1, ctx._wfUsableW || span);
+    const padX = ctx._wfPadX || 0;
+
     ctx.beginPath();
-    ctx.moveTo(pts[0].x, baselineY - pts[0].amp);
-    for (let i = 0; i < n - 1; i++) {
-        const p0 = pts[i];
-        const p1 = pts[i + 1];
-        const midX = (p0.x + p1.x) * 0.5;
-        const y0 = baselineY - p0.amp;
-        const y1 = baselineY - p1.amp;
-        ctx.quadraticCurveTo(p0.x, y0, midX, (y0 + y1) * 0.5);
+    for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const x = xStart + u * span;
+        const globalFrac = Math.max(0, Math.min(1, (x - padX) / totalW));
+
+        // Мягкое затухание у левого и правого краёв проигранного отрезка
+        const edgeFade = Math.sin(Math.min(1, globalFrac * 14) * Math.PI * 0.5);
+        const headFade = Math.sin(Math.min(1, (1 - u) * 18) * Math.PI * 0.5);
+        const envelope = Math.min(edgeFade, 0.35 + 0.65 * headFade);
+
+        // Рельеф трека + живая модуляция в такт музыке
+        const peak = _samplePeakAt(peaks, globalFrac);
+        const distToHead = Math.abs(x - playX);
+        const headBoost = Math.exp(-(distToHead * distToHead) / 1400) * (liveEnergy * 0.45 + scrubAmt * 0.4);
+        const dynamicAmp = maxAmp * ampScale * envelope * (0.28 + 0.72 * peak) * (0.65 + 0.55 * liveEnergy + headBoost);
+
+        const y = midY + Math.sin(x * freq + phase) * dynamicAmp;
+        if (s === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
     }
-    const last = pts[n - 1];
-    ctx.lineTo(last.x, baselineY - last.amp);
     ctx.stroke();
 }
 
@@ -1233,136 +1233,115 @@ function _renderWaveformFrame(nowMs) {
     if (Math.abs(scrubTarget - waveformScrubAmount) < 0.005) waveformScrubAmount = scrubTarget;
 
     const rawEnergy = _sampleLiveWaveformEnergy(nowMs || performance.now());
-    waveformLiveEnergy += (rawEnergy - waveformLiveEnergy) * 0.22;
+    waveformLiveEnergy += (rawEnergy - waveformLiveEnergy) * 0.2;
     if (rawEnergy === 0 && waveformLiveEnergy < 0.005) waveformLiveEnergy = 0;
 
-    const padX = 2;
+    const padX = 6;
     const usableW = Math.max(1, w - padX * 2);
-    const baselineY = h * 0.65;
-    const maxTopAmp = baselineY - 4;
+    const midY = h * 0.5;
+    const maxAmp = h * 0.38;
     const playFrac = Math.max(0, Math.min(1, waveformProgressPct / 100));
     const playX = padX + playFrac * usableW;
-    const playIdx = playFrac * (WAVEFORM_POINTS - 1);
-    const phase = (nowMs || 0) * 0.006;
+    const tSec = (nowMs || 0) * 0.001;
 
-    const pts = new Array(WAVEFORM_POINTS);
-    for (let i = 0; i < WAVEFORM_POINTS; i++) {
-        const x = padX + (i / (WAVEFORM_POINTS - 1)) * usableW;
-        const dist = i - playIdx;
-        let val = waveformDisplayPeaks[i];
-
-        // Живая пульсация вокруг playhead в такт музыке
-        if (waveformLiveEnergy > 0.004) {
-            const localMask = Math.exp(-(dist * dist) / 14);
-            const ripple = 0.55 + 0.45 * Math.sin(phase - dist * 0.7);
-            val += localMask * waveformLiveEnergy * 0.28 * ripple;
-        }
-
-        // Эффект «купола/лупы» под пальцем при перемотке
-        if (waveformScrubAmount > 0.01) {
-            const dome = Math.exp(-(dist * dist) / 18);
-            val = val * (1 + 0.32 * dome * waveformScrubAmount) + 0.08 * dome * waveformScrubAmount;
-        }
-
-        pts[i] = { x, amp: Math.min(maxTopAmp, Math.max(2, val * maxTopAmp)) };
-    }
+    ctx._wfUsableW = usableW;
+    ctx._wfPadX = padX;
 
     const [ar, ag, ab] = _getWaveformAccentRgb();
     const isLight = document.documentElement.dataset.fpTheme === 'light';
 
-    // 1. Тонкая базовая линия
-    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.10)' : 'rgba(255, 255, 255, 0.10)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padX, baselineY + 0.5);
-    ctx.lineTo(w - padX, baselineY + 0.5);
-    ctx.stroke();
-
-    // 2. Непроигранная часть (справа от playhead)
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(playX, 0, Math.max(0, w - playX), h);
-    ctx.clip();
-
-    const baseTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
-    if (isLight) {
-        baseTopGrad.addColorStop(0, 'rgba(15, 23, 42, 0.26)');
-        baseTopGrad.addColorStop(1, 'rgba(15, 23, 42, 0.06)');
-    } else {
-        baseTopGrad.addColorStop(0, 'rgba(255, 255, 255, 0.26)');
-        baseTopGrad.addColorStop(1, 'rgba(255, 255, 255, 0.06)');
-    }
-    _traceSmoothCurve(ctx, pts, baselineY, 1);
-    ctx.fillStyle = baseTopGrad;
-    ctx.fill();
-
-    // Непроигранное нижнее отражение
-    const baseReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
-    baseReflGrad.addColorStop(0, isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)');
-    baseReflGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
-    ctx.fillStyle = baseReflGrad;
-    ctx.fill();
-
-    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.32)' : 'rgba(255, 255, 255, 0.30)';
-    ctx.lineWidth = 1.25;
-    _strokeSmoothTop(ctx, pts, baselineY);
-    ctx.restore();
-
-    // 3. Проигранная часть (слева от playhead) с градиентом и светящимся контуром
-    if (playX > padX + 0.5) {
+    // 1. Непроигранная часть справа: чистая, спокойная полупрозрачная линия
+    if (playX < w - padX) {
         ctx.save();
+        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.20)' : 'rgba(255, 255, 255, 0.20)';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.rect(0, 0, playX, h);
-        ctx.clip();
-
-        const fillTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
-        fillTopGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.88)`);
-        fillTopGrad.addColorStop(0.65, `rgba(${ar}, ${ag}, ${ab}, 0.42)`);
-        fillTopGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0.14)`);
-        _traceSmoothCurve(ctx, pts, baselineY, 1);
-        ctx.fillStyle = fillTopGrad;
-        ctx.fill();
-
-        // Нижнее отражение проигранной части
-        const fillReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
-        fillReflGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.34)`);
-        fillReflGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
-        _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
-        ctx.fillStyle = fillReflGrad;
-        ctx.fill();
-
-        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
-        ctx.lineWidth = 1.75;
-        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.55)`;
-        ctx.shadowBlur = 6;
-        _strokeSmoothTop(ctx, pts, baselineY);
+        ctx.moveTo(playX, midY);
+        ctx.lineTo(w - padX, midY);
+        ctx.stroke();
         ctx.restore();
     }
 
-    // 4. Светящийся курсор Playhead
-    const idxFloor = Math.min(WAVEFORM_POINTS - 1, Math.max(0, Math.floor(playIdx)));
-    const idxCeil = Math.min(WAVEFORM_POINTS - 1, idxFloor + 1);
-    const localT = playIdx - idxFloor;
-    const playAmp = pts[idxFloor].amp * (1 - localT) + pts[idxCeil].amp * localT;
-    const headTop = Math.max(2, baselineY - playAmp - 3 - waveformScrubAmount * 3);
-    const headBottom = Math.min(h - 2, baselineY + playAmp * 0.42 + 2 + waveformScrubAmount * 2);
+    // 2. Проигранная часть слева: 3 переплетающиеся живые синусоидные линии
+    if (playX > padX + 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
+        // Третья тонкая фоновая гармоника (воздушный шлейф)
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.24)`;
+        ctx.lineWidth = 1.25;
+        _drawRibbonWave(
+            ctx,
+            padX,
+            playX,
+            midY,
+            maxAmp,
+            0.095,
+            -tSec * 2.1 + 2.1,
+            0.78,
+            waveformDisplayPeaks,
+            playX,
+            waveformLiveEnergy,
+            waveformScrubAmount
+        );
+
+        // Вторая волна-эхо со сдвигом фазы
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.48)`;
+        ctx.lineWidth = 1.6;
+        _drawRibbonWave(
+            ctx,
+            padX,
+            playX,
+            midY,
+            maxAmp,
+            0.135,
+            -tSec * 3.2 + 0.9,
+            0.92,
+            waveformDisplayPeaks,
+            playX,
+            waveformLiveEnergy,
+            waveformScrubAmount
+        );
+
+        // Главная светящаяся волна
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.98)`;
+        ctx.lineWidth = 2.3;
+        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.65)`;
+        ctx.shadowBlur = 8;
+        _drawRibbonWave(
+            ctx,
+            padX,
+            playX,
+            midY,
+            maxAmp,
+            0.115,
+            -tSec * 4.4,
+            1.0,
+            waveformDisplayPeaks,
+            playX,
+            waveformLiveEnergy,
+            waveformScrubAmount
+        );
+        ctx.restore();
+    }
+
+    // 3. Светящийся курсор Playhead (элегантная точка-жемчужина с мягким ореолом)
+    const dotR = 4.2 + waveformScrubAmount * 2.2 + waveformLiveEnergy * 0.9;
     ctx.save();
-    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.96)`;
-    ctx.lineWidth = 2 + waveformScrubAmount * 0.6;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.85)`;
-    ctx.shadowBlur = 10 + waveformScrubAmount * 6;
+    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.9)`;
+    ctx.shadowBlur = 12 + waveformScrubAmount * 6;
+    ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
     ctx.beginPath();
-    ctx.moveTo(playX, headTop);
-    ctx.lineTo(playX, headBottom);
-    ctx.stroke();
+    ctx.arc(playX, midY, dotR, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Светящаяся точка-ядро на базовой линии
-    ctx.fillStyle = '#ffffff';
+    // Светлое ядро внутри
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.beginPath();
-    ctx.arc(playX, baselineY, 2.2 + waveformScrubAmount * 1.1, 0, Math.PI * 2);
+    ctx.arc(playX, midY, dotR * 0.42, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
