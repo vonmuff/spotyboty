@@ -324,6 +324,15 @@ function syncSettingsUI() {
     if (optMobileFullscreen) optMobileFullscreen.checked = Boolean(userSettings.mobileFullscreen);
     const optWaveformSeekEl = document.getElementById('optWaveformSeek');
     if (optWaveformSeekEl) optWaveformSeekEl.checked = Boolean(userSettings.waveformSeek);
+    const wfStyleSec = document.getElementById('waveformStyleSection');
+    if (wfStyleSec) wfStyleSec.classList.toggle('hidden', !userSettings.waveformSeek);
+    const wfStyleSeg = document.getElementById('waveformStyleSegment');
+    if (wfStyleSeg) {
+        const curWfStyle = userSettings.waveformStyle || 'ribbon';
+        wfStyleSeg.querySelectorAll('.seg-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.wfStyle === curWfStyle);
+        });
+    }
     if (typeof syncAudioFxUI === 'function') syncAudioFxUI();
 }
 
@@ -1036,12 +1045,13 @@ if (optMobileFullscreen) {
 }
 
 const optWaveformSeek = document.getElementById('optWaveformSeek');
+const waveformStyleSection = document.getElementById('waveformStyleSection');
+const waveformStyleSegment = document.getElementById('waveformStyleSegment');
 const fpWaveform = document.getElementById('fpWaveform');
 const WAVEFORM_POINTS = 64;
 const waveformCache = new Map();
 let waveformCanvas = null;
 let waveformCtx = null;
-let waveformPill = null;
 let waveformResizeObserver = null;
 let waveformActiveFileId = null;
 let waveformFetchSeq = 0;
@@ -1051,6 +1061,8 @@ let waveformLiveEnergy = 0;
 let waveformScrubAmount = 0;
 let waveformDisplayPeaks = new Float32Array(WAVEFORM_POINTS);
 let waveformTargetPeaks = new Float32Array(WAVEFORM_POINTS);
+let waveformSharpDisplayPeaks = new Float32Array(WAVEFORM_POINTS);
+let waveformSharpTargetPeaks = new Float32Array(WAVEFORM_POINTS);
 let waveformLastAccent = '';
 let waveformAccentRgb = [29, 185, 84];
 
@@ -1092,7 +1104,8 @@ function _buildPlaceholderPeaks() {
 
 function _processWaveformPeaks(rawPeaks) {
     if (!Array.isArray(rawPeaks) || rawPeaks.length === 0) {
-        return _buildPlaceholderPeaks();
+        const ph = _buildPlaceholderPeaks();
+        return { smooth: ph, sharp: ph };
     }
     const sampled = new Float32Array(WAVEFORM_POINTS);
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
@@ -1104,16 +1117,20 @@ function _processWaveformPeaks(rawPeaks) {
     const sorted = Array.from(sampled).sort((a, b) => a - b);
     const pLow = sorted[Math.floor(sorted.length * 0.1)] || 0;
     const pHigh = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 100;
-    const span = Math.max(14, pHigh - pLow);
+    const span = Math.max(12, pHigh - pLow);
 
+    const sharp = new Float32Array(WAVEFORM_POINTS);
     const contrasted = new Float32Array(WAVEFORM_POINTS);
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        // Жёсткий контраст для столбиков: реальные перепады от 10% до 100%
+        const sharpNorm = Math.max(0, Math.min(1, (sampled[i] - pLow) / span));
+        sharp[i] = Math.max(0.08, Math.min(1, 0.08 + 0.92 * Math.pow(sharpNorm, 1.55)));
+
         const norm = Math.max(0, Math.min(1, (sampled[i] - pLow * 0.72) / (span + pLow * 0.28)));
-        // Нелинейная кривая подчёркивает рельеф: куплеты ниже, припевы и биты выше
         contrasted[i] = 0.08 + 0.92 * Math.pow(norm, 1.85);
     }
 
-    // Мягкое 3-точечное сглаживание + деликатное затухание на самых краях
+    // Мягкое 3-точечное сглаживание для плавных кривых
     const smooth = new Float32Array(WAVEFORM_POINTS);
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
         const prev = contrasted[Math.max(0, i - 1)];
@@ -1124,7 +1141,7 @@ function _processWaveformPeaks(rawPeaks) {
         else if (i === 1 || i === WAVEFORM_POINTS - 2) val *= 0.75;
         smooth[i] = Math.max(0.06, Math.min(1, val));
     }
-    return smooth;
+    return { smooth, sharp };
 }
 
 function _resizeWaveformCanvas() {
@@ -1198,6 +1215,235 @@ function _drawRibbonWave(ctx, xStart, xEnd, midY, maxAmp, freq, phase, ampScale,
     ctx.stroke();
 }
 
+function _traceSmoothCurve(ctx, pts, baselineY, mirrorScale) {
+    const n = pts.length;
+    if (n < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baselineY);
+    ctx.lineTo(pts[0].x, baselineY - pts[0].amp * mirrorScale);
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const midX = (p0.x + p1.x) * 0.5;
+        const y0 = baselineY - p0.amp * mirrorScale;
+        const y1 = baselineY - p1.amp * mirrorScale;
+        ctx.quadraticCurveTo(p0.x, y0, midX, (y0 + y1) * 0.5);
+    }
+    const last = pts[n - 1];
+    ctx.lineTo(last.x, baselineY - last.amp * mirrorScale);
+    ctx.lineTo(last.x, baselineY);
+    ctx.closePath();
+}
+
+function _strokeSmoothTop(ctx, pts, baselineY) {
+    const n = pts.length;
+    if (n < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baselineY - pts[0].amp);
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const midX = (p0.x + p1.x) * 0.5;
+        const y0 = baselineY - p0.amp;
+        const y1 = baselineY - p1.amp;
+        ctx.quadraticCurveTo(p0.x, y0, midX, (y0 + y1) * 0.5);
+    }
+    const last = pts[n - 1];
+    ctx.lineTo(last.x, baselineY - last.amp);
+    ctx.stroke();
+}
+
+function _drawRoundedRect(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width * 0.5, height * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function _renderWaveformBarsStyle(ctx, w, h, playFrac, nowMs, rgb, isLight) {
+    const [ar, ag, ab] = rgb;
+    const padX = 3;
+    const usableW = Math.max(1, w - padX * 2);
+    const baselineY = h * 0.66;
+    const maxTopAmp = baselineY - 4;
+    const maxReflAmp = Math.max(4, h - baselineY - 4);
+    const playX = padX + playFrac * usableW;
+    const count = WAVEFORM_POINTS;
+    const step = usableW / count;
+    const barW = Math.max(1.8, Math.min(3.2, step * 0.56));
+    const playIdx = playFrac * (count - 1);
+    const phase = (nowMs || 0) * 0.0065;
+
+    const topFillGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
+    topFillGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 1)`);
+    topFillGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0.62)`);
+
+    const baseColor = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.22)';
+    const baseReflColor = isLight ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.09)';
+    const fillReflColor = `rgba(${ar}, ${ag}, ${ab}, 0.30)`;
+
+    for (let i = 0; i < count; i++) {
+        const cx = padX + (i + 0.5) * step;
+        const bx = cx - barW * 0.5;
+        const dist = i - playIdx;
+        let val = waveformSharpDisplayPeaks[i];
+
+        if (waveformLiveEnergy > 0.004) {
+            const localMask = Math.exp(-(dist * dist) / 14);
+            const ripple = 0.55 + 0.45 * Math.sin(phase - dist * 0.8);
+            val += localMask * waveformLiveEnergy * 0.28 * ripple;
+        }
+        if (waveformScrubAmount > 0.01) {
+            const dome = Math.exp(-(dist * dist) / 16);
+            val = val * (1 + 0.34 * dome * waveformScrubAmount) + 0.08 * dome * waveformScrubAmount;
+        }
+
+        const topH = Math.max(2.5, Math.min(maxTopAmp, val * maxTopAmp));
+        const reflH = Math.max(1.5, Math.min(maxReflAmp, topH * 0.44));
+        const isPlayed = cx <= playX;
+
+        ctx.fillStyle = isPlayed ? topFillGrad : baseColor;
+        _drawRoundedRect(ctx, bx, baselineY - topH, barW, topH, barW * 0.5);
+
+        ctx.fillStyle = isPlayed ? fillReflColor : baseReflColor;
+        _drawRoundedRect(ctx, bx, baselineY + 1.5, barW, reflH, barW * 0.5);
+    }
+
+    // Светящийся Playhead
+    ctx.save();
+    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.96)`;
+    ctx.lineWidth = 2 + waveformScrubAmount * 0.6;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.85)`;
+    ctx.shadowBlur = 10 + waveformScrubAmount * 6;
+    ctx.beginPath();
+    ctx.moveTo(playX, 3);
+    ctx.lineTo(playX, h - 3);
+    ctx.stroke();
+    ctx.restore();
+}
+
+function _renderWaveformMountainStyle(ctx, w, h, playFrac, nowMs, rgb, isLight) {
+    const [ar, ag, ab] = rgb;
+    const padX = 2;
+    const usableW = Math.max(1, w - padX * 2);
+    const baselineY = h * 0.65;
+    const maxTopAmp = baselineY - 4;
+    const playX = padX + playFrac * usableW;
+    const playIdx = playFrac * (WAVEFORM_POINTS - 1);
+    const phase = (nowMs || 0) * 0.006;
+
+    const pts = new Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const x = padX + (i / (WAVEFORM_POINTS - 1)) * usableW;
+        const dist = i - playIdx;
+        let val = waveformDisplayPeaks[i];
+
+        if (waveformLiveEnergy > 0.004) {
+            const localMask = Math.exp(-(dist * dist) / 14);
+            const ripple = 0.55 + 0.45 * Math.sin(phase - dist * 0.7);
+            val += localMask * waveformLiveEnergy * 0.28 * ripple;
+        }
+        if (waveformScrubAmount > 0.01) {
+            const dome = Math.exp(-(dist * dist) / 18);
+            val = val * (1 + 0.32 * dome * waveformScrubAmount) + 0.08 * dome * waveformScrubAmount;
+        }
+        pts[i] = { x, amp: Math.min(maxTopAmp, Math.max(2, val * maxTopAmp)) };
+    }
+
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.10)' : 'rgba(255, 255, 255, 0.10)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, baselineY + 0.5);
+    ctx.lineTo(w - padX, baselineY + 0.5);
+    ctx.stroke();
+
+    // Непроигранная часть
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(playX, 0, Math.max(0, w - playX), h);
+    ctx.clip();
+
+    const baseTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
+    baseTopGrad.addColorStop(0, isLight ? 'rgba(15, 23, 42, 0.26)' : 'rgba(255, 255, 255, 0.26)');
+    baseTopGrad.addColorStop(1, isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.06)');
+    _traceSmoothCurve(ctx, pts, baselineY, 1);
+    ctx.fillStyle = baseTopGrad;
+    ctx.fill();
+
+    const baseReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
+    baseReflGrad.addColorStop(0, isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)');
+    baseReflGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
+    ctx.fillStyle = baseReflGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.32)' : 'rgba(255, 255, 255, 0.30)';
+    ctx.lineWidth = 1.25;
+    _strokeSmoothTop(ctx, pts, baselineY);
+    ctx.restore();
+
+    // Проигранная часть
+    if (playX > padX + 0.5) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, playX, h);
+        ctx.clip();
+
+        const fillTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
+        fillTopGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.88)`);
+        fillTopGrad.addColorStop(0.65, `rgba(${ar}, ${ag}, ${ab}, 0.42)`);
+        fillTopGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0.14)`);
+        _traceSmoothCurve(ctx, pts, baselineY, 1);
+        ctx.fillStyle = fillTopGrad;
+        ctx.fill();
+
+        const fillReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
+        fillReflGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.34)`);
+        fillReflGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
+        _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
+        ctx.fillStyle = fillReflGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
+        ctx.lineWidth = 1.75;
+        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.55)`;
+        ctx.shadowBlur = 6;
+        _strokeSmoothTop(ctx, pts, baselineY);
+        ctx.restore();
+    }
+
+    // Playhead
+    const idxFloor = Math.min(WAVEFORM_POINTS - 1, Math.max(0, Math.floor(playIdx)));
+    const idxCeil = Math.min(WAVEFORM_POINTS - 1, idxFloor + 1);
+    const localT = playIdx - idxFloor;
+    const playAmp = pts[idxFloor].amp * (1 - localT) + pts[idxCeil].amp * localT;
+    const headTop = Math.max(2, baselineY - playAmp - 3 - waveformScrubAmount * 3);
+    const headBottom = Math.min(h - 2, baselineY + playAmp * 0.42 + 2 + waveformScrubAmount * 2);
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.96)`;
+    ctx.lineWidth = 2 + waveformScrubAmount * 0.6;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.85)`;
+    ctx.shadowBlur = 10 + waveformScrubAmount * 6;
+    ctx.beginPath();
+    ctx.moveTo(playX, headTop);
+    ctx.lineTo(playX, headBottom);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(playX, baselineY, 2.2 + waveformScrubAmount * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
 function _renderWaveformFrame(nowMs) {
     waveformRafId = null;
     if (!waveformCanvas || !waveformCtx || !userSettings.waveformSeek) return;
@@ -1213,7 +1459,7 @@ function _renderWaveformFrame(nowMs) {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Плавная интерполяция пиков, энергии и скраббинга
+    // Плавная интерполяция пиков (гладких и резких), энергии и скраббинга
     let maxDelta = 0;
     for (let i = 0; i < WAVEFORM_POINTS; i++) {
         const diff = waveformTargetPeaks[i] - waveformDisplayPeaks[i];
@@ -1222,6 +1468,14 @@ function _renderWaveformFrame(nowMs) {
             if (Math.abs(diff) > maxDelta) maxDelta = Math.abs(diff);
         } else {
             waveformDisplayPeaks[i] = waveformTargetPeaks[i];
+        }
+
+        const sDiff = waveformSharpTargetPeaks[i] - waveformSharpDisplayPeaks[i];
+        if (Math.abs(sDiff) > 0.002) {
+            waveformSharpDisplayPeaks[i] += sDiff * 0.2;
+            if (Math.abs(sDiff) > maxDelta) maxDelta = Math.abs(sDiff);
+        } else {
+            waveformSharpDisplayPeaks[i] = waveformSharpTargetPeaks[i];
         }
     }
 
@@ -1236,118 +1490,79 @@ function _renderWaveformFrame(nowMs) {
     waveformLiveEnergy += (rawEnergy - waveformLiveEnergy) * 0.2;
     if (rawEnergy === 0 && waveformLiveEnergy < 0.005) waveformLiveEnergy = 0;
 
-    const padX = 6;
-    const usableW = Math.max(1, w - padX * 2);
-    const midY = h * 0.5;
-    const maxAmp = h * 0.38;
     const playFrac = Math.max(0, Math.min(1, waveformProgressPct / 100));
-    const playX = padX + playFrac * usableW;
-    const tSec = (nowMs || 0) * 0.001;
-
-    ctx._wfUsableW = usableW;
-    ctx._wfPadX = padX;
-
-    const [ar, ag, ab] = _getWaveformAccentRgb();
+    const rgb = _getWaveformAccentRgb();
     const isLight = document.documentElement.dataset.fpTheme === 'light';
+    const style = userSettings.waveformStyle || 'ribbon';
 
-    // 1. Непроигранная часть справа: чистая, спокойная полупрозрачная линия
-    if (playX < w - padX) {
+    if (style === 'bars') {
+        _renderWaveformBarsStyle(ctx, w, h, playFrac, nowMs, rgb, isLight);
+    } else if (style === 'mountain') {
+        _renderWaveformMountainStyle(ctx, w, h, playFrac, nowMs, rgb, isLight);
+    } else {
+        const [ar, ag, ab] = rgb;
+        const padX = 6;
+        const usableW = Math.max(1, w - padX * 2);
+        const midY = h * 0.5;
+        const maxAmp = h * 0.38;
+        const playX = padX + playFrac * usableW;
+        const tSec = (nowMs || 0) * 0.001;
+
+        ctx._wfUsableW = usableW;
+        ctx._wfPadX = padX;
+
+        if (playX < w - padX) {
+            ctx.save();
+            ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.20)' : 'rgba(255, 255, 255, 0.20)';
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(playX, midY);
+            ctx.lineTo(w - padX, midY);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        if (playX > padX + 1) {
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.24)`;
+            ctx.lineWidth = 1.25;
+            _drawRibbonWave(ctx, padX, playX, midY, maxAmp, 0.095, -tSec * 2.1 + 2.1, 0.78, waveformDisplayPeaks, playX, waveformLiveEnergy, waveformScrubAmount);
+
+            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.48)`;
+            ctx.lineWidth = 1.6;
+            _drawRibbonWave(ctx, padX, playX, midY, maxAmp, 0.135, -tSec * 3.2 + 0.9, 0.92, waveformDisplayPeaks, playX, waveformLiveEnergy, waveformScrubAmount);
+
+            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.98)`;
+            ctx.lineWidth = 2.3;
+            ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.65)`;
+            ctx.shadowBlur = 8;
+            _drawRibbonWave(ctx, padX, playX, midY, maxAmp, 0.115, -tSec * 4.4, 1.0, waveformDisplayPeaks, playX, waveformLiveEnergy, waveformScrubAmount);
+            ctx.restore();
+        }
+
+        const dotR = 4.2 + waveformScrubAmount * 2.2 + waveformLiveEnergy * 0.9;
         ctx.save();
-        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.20)' : 'rgba(255, 255, 255, 0.20)';
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
+        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.9)`;
+        ctx.shadowBlur = 12 + waveformScrubAmount * 6;
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
         ctx.beginPath();
-        ctx.moveTo(playX, midY);
-        ctx.lineTo(w - padX, midY);
-        ctx.stroke();
+        ctx.arc(playX, midY, dotR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath();
+        ctx.arc(playX, midY, dotR * 0.42, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
     }
 
-    // 2. Проигранная часть слева: 3 переплетающиеся живые синусоидные линии
-    if (playX > padX + 1) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        // Третья тонкая фоновая гармоника (воздушный шлейф)
-        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.24)`;
-        ctx.lineWidth = 1.25;
-        _drawRibbonWave(
-            ctx,
-            padX,
-            playX,
-            midY,
-            maxAmp,
-            0.095,
-            -tSec * 2.1 + 2.1,
-            0.78,
-            waveformDisplayPeaks,
-            playX,
-            waveformLiveEnergy,
-            waveformScrubAmount
-        );
-
-        // Вторая волна-эхо со сдвигом фазы
-        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.48)`;
-        ctx.lineWidth = 1.6;
-        _drawRibbonWave(
-            ctx,
-            padX,
-            playX,
-            midY,
-            maxAmp,
-            0.135,
-            -tSec * 3.2 + 0.9,
-            0.92,
-            waveformDisplayPeaks,
-            playX,
-            waveformLiveEnergy,
-            waveformScrubAmount
-        );
-
-        // Главная светящаяся волна
-        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.98)`;
-        ctx.lineWidth = 2.3;
-        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.65)`;
-        ctx.shadowBlur = 8;
-        _drawRibbonWave(
-            ctx,
-            padX,
-            playX,
-            midY,
-            maxAmp,
-            0.115,
-            -tSec * 4.4,
-            1.0,
-            waveformDisplayPeaks,
-            playX,
-            waveformLiveEnergy,
-            waveformScrubAmount
-        );
-        ctx.restore();
-    }
-
-    // 3. Светящийся курсор Playhead (элегантная точка-жемчужина с мягким ореолом)
-    const dotR = 4.2 + waveformScrubAmount * 2.2 + waveformLiveEnergy * 0.9;
-    ctx.save();
-    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.9)`;
-    ctx.shadowBlur = 12 + waveformScrubAmount * 6;
-    ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
-    ctx.beginPath();
-    ctx.arc(playX, midY, dotR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Светлое ядро внутри
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.beginPath();
-    ctx.arc(playX, midY, dotR * 0.42, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
 
-    ctx.restore();
-
-    // Продолжаем 60fps цикл только если он реально нужен
     const isPlayingVisible =
         typeof isFullPlayerOpen !== 'undefined' &&
         isFullPlayerOpen &&
@@ -1383,14 +1598,11 @@ function initWaveformBars() {
     waveformCtx = waveformCanvas.getContext('2d');
     fpWaveform.appendChild(waveformCanvas);
 
-    waveformPill = document.createElement('div');
-    waveformPill.className = 'fp-wf-pill';
-    waveformPill.textContent = '0:00';
-    fpWaveform.appendChild(waveformPill);
-
     const initial = _buildPlaceholderPeaks();
     waveformDisplayPeaks.set(initial);
     waveformTargetPeaks.set(initial);
+    waveformSharpDisplayPeaks.set(initial);
+    waveformSharpTargetPeaks.set(initial);
 
     if (typeof ResizeObserver !== 'undefined') {
         waveformResizeObserver = new ResizeObserver(() => {
@@ -1405,12 +1617,7 @@ function initWaveformBars() {
         audio.addEventListener('pause', scheduleWaveformFrame);
     }
     if (typeof fpSeekSlider !== 'undefined' && fpSeekSlider) {
-        fpSeekSlider.addEventListener('input', () => {
-            if (waveformPill && typeof formatTime === 'function') {
-                waveformPill.textContent = formatTime(parseFloat(fpSeekSlider.value) || 0);
-            }
-            scheduleWaveformFrame();
-        });
+        fpSeekSlider.addEventListener('input', scheduleWaveformFrame);
         fpSeekSlider.addEventListener('change', scheduleWaveformFrame);
     }
 
@@ -1421,7 +1628,9 @@ function applyWaveformPeaks(peaks, isPlaceholder = false) {
     if (!fpWaveform) return;
     initWaveformBars();
     fpWaveform.classList.toggle('wf-loading', Boolean(isPlaceholder));
-    waveformTargetPeaks = _processWaveformPeaks(peaks);
+    const processed = _processWaveformPeaks(peaks);
+    waveformTargetPeaks = processed.smooth;
+    waveformSharpTargetPeaks = processed.sharp;
     scheduleWaveformFrame();
 }
 
@@ -1429,13 +1638,7 @@ function updateWaveformProgress(pct) {
     if (!fpWaveform) return;
     const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
     waveformProgressPct = clamped;
-    const pillPct = Math.max(8, Math.min(92, clamped));
-    fpWaveform.style.setProperty('--wf-progress', `${pillPct.toFixed(2)}%`);
-    if (waveformPill && typeof fpSeekWrapper !== 'undefined' && fpSeekWrapper && fpSeekWrapper.classList.contains('seeking')) {
-        if (typeof fpSeekSlider !== 'undefined' && fpSeekSlider && typeof formatTime === 'function') {
-            waveformPill.textContent = formatTime(parseFloat(fpSeekSlider.value) || 0);
-        }
-    }
+    fpWaveform.style.setProperty('--wf-progress', `${clamped.toFixed(3)}%`);
     scheduleWaveformFrame();
 }
 
@@ -1493,6 +1696,9 @@ if (optWaveformSeek) {
         userSettings.waveformSeek = optWaveformSeek.checked;
         saveUserSettings();
         applyUserSettings();
+        if (waveformStyleSection) {
+            waveformStyleSection.classList.toggle('hidden', !userSettings.waveformSeek);
+        }
         if (userSettings.waveformSeek && currentFileId) {
             const cur = allTracks.find((t) => t.file_id === currentFileId);
             if (cur) loadWaveformForTrack(cur);
@@ -1500,6 +1706,18 @@ if (optWaveformSeek) {
                 updateWaveformProgress((audio.currentTime / audio.duration) * 100);
             }
         }
+        haptic('light');
+    });
+}
+
+if (waveformStyleSegment) {
+    waveformStyleSegment.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        userSettings.waveformStyle = btn.dataset.wfStyle || 'ribbon';
+        saveUserSettings();
+        syncSettingsUI();
+        scheduleWaveformFrame();
         haptic('light');
     });
 }

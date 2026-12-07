@@ -3426,30 +3426,12 @@ body.waveform-seek .fp-waveform {
     opacity: 0.55;
 }
 
-.fp-wf-pill {
-    position: absolute;
-    top: -30px;
-    left: var(--wf-progress, 0%);
-    transform: translateX(-50%) translateY(4px) scale(0.92);
-    padding: 3px 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.2px;
-    color: var(--accent-fg, #0b0f14);
-    background: var(--accent);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-    opacity: 0;
-    pointer-events: none;
-    white-space: nowrap;
-    transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-    z-index: 6;
+.settings-sub-section {
+    padding: 2px 0 6px;
 }
 
-.seek-wrapper.seeking .fp-wf-pill {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
+.settings-sub-section.hidden {
+    display: none;
 }
 
 /* ===== In-App Discover Search & Download Sheet ===== */

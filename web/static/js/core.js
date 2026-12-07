@@ -83,6 +83,7 @@ const DEFAULT_SETTINGS = {
     coverHalo: true,
     coverBeat: false,
     waveformSeek: false,
+    waveformStyle: 'ribbon', // 'ribbon' | 'bars' | 'mountain'
     playbackRate: 1,
     volume: 1,
     audioFade: true,
