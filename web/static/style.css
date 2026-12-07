@@ -1400,11 +1400,16 @@ body[data-ambient-style="aurora"] .fp-bg-blur-layer {
     filter: blur(56px) saturate(1.2) brightness(0.14);
 }
 
-body[data-ambient-style="bokeh"] .fp-bg-blur-layer,
-body[data-ambient-style="drift"] .fp-bg-blur-layer {
+body[data-ambient-style="bokeh"] .fp-bg-blur-layer {
     animation: none !important;
     transform: translate3d(0, 0, 0) scale(1.06);
-    filter: blur(46px) saturate(1.4) brightness(0.30);
+    filter: blur(44px) saturate(1.4) brightness(0.36);
+}
+
+/* В режиме drift убираем размытую обложку, оставляя чистый фон темы (тёмный/светлый) под фигурами */
+body[data-ambient-style="drift"] .fp-bg-blur-layer {
+    display: none !important;
+    animation: none !important;
 }
 
 /* В режиме parallax делаем оба слоя чётче (меньше blur), чтобы отчётливо читалось встречное движение */
