@@ -11,4 +11,5 @@ data/
 rooms_elixir/
 media_go/
 docs/
+tests/
 .cache

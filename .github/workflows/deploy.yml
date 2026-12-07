@@ -18,9 +18,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify Python syntax
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify Python syntax & run unit tests
         run: |
-          python3 -m py_compile main.py bot/*.py bot/handlers/*.py services/*.py web/*.py
+          python3 -m py_compile main.py bot/*.py bot/handlers/*.py services/*.py web/*.py tests/*.py
+          python3 -m unittest discover -s tests -v
 
       - name: Verify JS syntax & DOM IDs
         run: |
