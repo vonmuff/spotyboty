@@ -457,6 +457,7 @@ async def process_direct_url_download(
     user_id: int,
     source_name: str,
     clean_url: str,
+    existing_status_msg: Optional[types.Message] = None,
 ):
     """Скачивает аудио напрямую по ссылке YouTube / YouTube Music / SoundCloud с кэшем и блэклистом."""
     async with aiosqlite.connect(DB_PATH) as conn:
@@ -471,10 +472,22 @@ async def process_direct_url_download(
         )
         if sent_cached.audio and sent_cached.audio.file_id != cached_file_id:
             alias_cached_cover(cached_file_id, sent_cached.audio.file_id)
+        if existing_status_msg:
+            try:
+                await existing_status_msg.delete()
+            except Exception:
+                pass
         return
 
     label = "YouTube" if source_name == "youtube" else "SoundCloud"
-    status_msg = await target_message.answer(f"🔎 Получаю информацию с {label}...")
+    if existing_status_msg:
+        status_msg = existing_status_msg
+        try:
+            await status_msg.edit_text(f"🔎 Получаю информацию с {label}...")
+        except Exception:
+            pass
+    else:
+        status_msg = await target_message.answer(f"🔎 Получаю информацию с {label}...")
 
     meta = await asyncio.to_thread(inspect_direct_url_sync, clean_url, get_cookies_path())
     if not meta:

@@ -12,6 +12,7 @@ from bot.config import DB_PATH
 from bot.database import log_request
 from bot.handlers.downloads import process_and_send_download, process_direct_url_download
 from services.cache import find_cached_track
+from services.downloader import get_ytmusic_client
 from services.spotify import normalize_query, parse_external_media_url, search_spotify_sync
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,47 @@ def _get_search_session(sid: str) -> Optional[str]:
     return query
 
 
+def _search_ytmusic_fallback_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict]:
+    """Резервный поиск песен на YouTube Music, когда Spotify API недоступен или ключи истекли."""
+    ytm = get_ytmusic_client()
+    raw = ytm.search(query, filter="songs", limit=max(limit + offset, 10)) or []
+    tracks = []
+    for item in raw:
+        vid = item.get("videoId")
+        if not vid:
+            continue
+        title = (item.get("title") or "Без названия").strip()
+        artists = ", ".join(a.get("name", "").strip() for a in (item.get("artists") or []) if a.get("name"))
+        dur_sec = int(item.get("duration_seconds") or 0)
+        duration_str = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec else (item.get("duration") or "?:??")
+        tracks.append({
+            "id": vid,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "source": "youtube",
+            "title": title,
+            "performer": artists or "YouTube Music",
+            "duration": duration_str,
+            "duration_sec": dur_sec,
+        })
+    return tracks[offset : offset + limit]
+
+
+def _search_tracks_with_fallback_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict]:
+    """Ищет треки в Spotify API; при ошибке или недействительных ключах переключается на YouTube Music."""
+    try:
+        results = search_spotify_sync(query, limit, offset)
+        if results:
+            return results
+    except Exception as e:
+        logger.warning("Spotipy search error (offset=%s): %s — trying YouTube Music fallback", offset, e)
+
+    try:
+        return _search_ytmusic_fallback_sync(query, limit, offset)
+    except Exception as e:
+        logger.warning("YTMusic fallback search error (offset=%s): %s", offset, e)
+        return []
+
+
 async def _build_search_markup(
     results: list[dict],
     sid: str,
@@ -63,10 +105,11 @@ async def _build_search_markup(
             if len(btn_label) > 60:
                 btn_label = btn_label[:57] + "..."
 
+            cb_prefix = "dl_yt" if item.get("source") == "youtube" else "dl_sp"
             buttons.append([
                 InlineKeyboardButton(
                     text=btn_label,
-                    callback_data=f"dl_sp:{item['id']}",
+                    callback_data=f"{cb_prefix}:{item['id']}",
                 )
             ])
 
@@ -110,6 +153,22 @@ async def cq_download_selected_spotify(callback: types.CallbackQuery):
     )
 
 
+@router.callback_query(F.data.startswith("dl_yt:"))
+async def cq_download_selected_youtube(callback: types.CallbackQuery):
+    """Обработчик выбора трека из резервного поиска YouTube Music."""
+    video_id = callback.data.split(":", 1)[1]
+    yt_url = f"https://www.youtube.com/watch?v={video_id}"
+    await callback.answer("🎧 Проверяю трек...")
+
+    await process_direct_url_download(
+        target_message=callback.message,
+        user_id=callback.from_user.id,
+        source_name="youtube",
+        clean_url=yt_url,
+        existing_status_msg=callback.message,
+    )
+
+
 @router.callback_query(F.data.startswith("sp_page:"))
 async def cq_search_page(callback: types.CallbackQuery):
     """Пагинация результатов поиска в Spotify (Ещё 5 вариантов / Назад)."""
@@ -125,12 +184,7 @@ async def cq_search_page(callback: types.CallbackQuery):
         await callback.answer("⏳ Поиск устарел — отправь запрос ещё раз.", show_alert=True)
         return
 
-    try:
-        results = await asyncio.to_thread(search_spotify_sync, query, SEARCH_PAGE_SIZE, offset)
-    except Exception as e:
-        logger.warning("Spotipy pagination error (offset=%s): %s", offset, e)
-        await callback.answer("❌ Ошибка поиска, попробуй чуть позже.", show_alert=True)
-        return
+    results = await asyncio.to_thread(_search_tracks_with_fallback_sync, query, SEARCH_PAGE_SIZE, offset)
 
     if not results:
         await callback.answer("Больше результатов не найдено.")
@@ -178,11 +232,7 @@ async def handle_music_request(message: types.Message):
         return
 
     if "spotify.com" not in clean_query:
-        try:
-            results = await asyncio.to_thread(search_spotify_sync, clean_query, SEARCH_PAGE_SIZE, 0)
-        except Exception as e:
-            logger.warning("Spotipy search error: %s", e)
-            results = []
+        results = await asyncio.to_thread(_search_tracks_with_fallback_sync, clean_query, SEARCH_PAGE_SIZE, 0)
 
         if results:
             sid = _create_search_session(clean_query)

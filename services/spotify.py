@@ -2,6 +2,7 @@ import json
 import logging
 import random
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
@@ -53,6 +54,54 @@ SEED_DISCOVERY_QUERIES = [
 ]
 
 _spotify_client: Optional[spotipy.Spotify] = None
+_spotify_api_cooldown_until: float = 0.0
+SPOTIFY_API_COOLDOWN_SEC = 300.0
+
+
+def _has_spotify_credentials() -> bool:
+    return bool((SPOTIPY_CLIENT_ID or "").strip() and (SPOTIPY_CLIENT_SECRET or "").strip())
+
+
+def is_spotify_api_available() -> bool:
+    """Возвращает True, если ключи Spotify заданы и API не находится в паузе после ошибки авторизации."""
+    if not _has_spotify_credentials():
+        return False
+    return time.monotonic() >= _spotify_api_cooldown_until
+
+
+def _handle_spotify_api_error(err: Exception) -> bool:
+    """
+    Если ошибка похожа на недействительные/отозванные ключи Spotify API,
+    включает паузу на 5 минут, чтобы запросы сразу шли в резервный режим (Embed + YouTube Music).
+    Возвращает True, если ошибка авторизационная.
+    """
+    global _spotify_api_cooldown_until
+    msg = str(err).lower()
+    is_auth_err = any(
+        token in msg
+        for token in (
+            "invalid_client",
+            "invalid client",
+            "client_id",
+            "client_secret",
+            "http status: 401",
+            "401",
+            "unauthorized",
+            "access token",
+            "spotifyoautherror",
+            "premium",
+        )
+    )
+    if is_auth_err:
+        now = time.monotonic()
+        if now >= _spotify_api_cooldown_until:
+            logger.warning(
+                "Spotify API credentials look invalid/unavailable (%s) — switching to Embed/YTMusic fallback for %ds",
+                err,
+                int(SPOTIFY_API_COOLDOWN_SEC),
+            )
+        _spotify_api_cooldown_until = now + SPOTIFY_API_COOLDOWN_SEC
+    return is_auth_err
 
 
 def parse_spotify_url(text: str) -> Optional[tuple[str, str]]:
@@ -150,8 +199,14 @@ def extract_spotify_covers(item: dict) -> tuple[Optional[str], Optional[str]]:
 
 def search_spotify_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict]:
     """Синхронный поиск треков в Spotify API с поддержкой пагинации (вызывается через asyncio.to_thread)."""
-    sp = get_spotify_client()
-    results = sp.search(q=query, limit=limit, offset=offset, type="track")
+    if not is_spotify_api_available():
+        return []
+    try:
+        sp = get_spotify_client()
+        results = sp.search(q=query, limit=limit, offset=offset, type="track")
+    except Exception as e:
+        _handle_spotify_api_error(e)
+        raise
     items = results.get("tracks", {}).get("items", [])
     tracks = []
     for item in items:
@@ -179,70 +234,191 @@ def search_spotify_sync(query: str, limit: int = 5, offset: int = 0) -> list[dic
     return tracks
 
 
+def _inspect_spotify_embed_track_sync(track_id: str) -> Optional[dict]:
+    """
+    Резервное получение метаданных одиночного трека Spotify без API-ключей:
+    1) Публичный виджет open.spotify.com/embed/track/<id> (__NEXT_DATA__)
+    2) Публичный open.spotify.com/oembed (если embed не вернул структуру)
+    """
+    track_url = f"https://open.spotify.com/track/{track_id}"
+    embed_url = f"https://open.spotify.com/embed/track/{track_id}"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+    try:
+        resp = requests.get(embed_url, timeout=12, headers=headers)
+        if resp.status_code == 200:
+            match = re.search(
+                r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+                resp.text,
+                flags=re.S,
+            )
+            if match:
+                data = json.loads(match.group(1))
+                entity = (
+                    data.get("props", {})
+                    .get("pageProps", {})
+                    .get("state", {})
+                    .get("data", {})
+                    .get("entity", {})
+                )
+                if isinstance(entity, dict) and (entity.get("name") or entity.get("title")):
+                    title = (entity.get("name") or entity.get("title") or "Без названия").strip()
+                    artists_list = entity.get("artists") or []
+                    artists = ", ".join(
+                        (a.get("name") or "").strip()
+                        for a in artists_list
+                        if isinstance(a, dict) and a.get("name")
+                    )
+                    if not artists:
+                        artists = (entity.get("subtitle") or "").replace("\u00a0", " ").strip()
+                    dur_ms = int(entity.get("duration") or 0)
+                    sources = (entity.get("visualIdentity") or {}).get("image") or []
+                    if not sources:
+                        sources = (entity.get("coverArt") or {}).get("sources") or []
+                    cover_url = sources[0].get("url") if sources and isinstance(sources[0], dict) else None
+                    thumb_url = (
+                        sources[1].get("url")
+                        if len(sources) > 1 and isinstance(sources[1], dict)
+                        else cover_url
+                    )
+                    return {
+                        "type": "track",
+                        "title": title,
+                        "performer": artists or "Spotify",
+                        "url": track_url,
+                        "duration_sec": dur_ms // 1000,
+                        "cover_url": cover_url,
+                        "thumb_url": thumb_url,
+                        "isrc": None,
+                        "album": None,
+                        "total_tracks": 1,
+                    }
+    except Exception as e:
+        logger.warning("Spotify embed track fallback failed (%s): %s", track_id, e)
+
+    try:
+        r = requests.get(
+            "https://open.spotify.com/oembed",
+            params={"url": track_url},
+            timeout=8,
+            headers=headers,
+        )
+        if r.status_code == 200:
+            payload = r.json()
+            raw_title = (payload.get("title") or "").strip()
+            thumb = payload.get("thumbnail_url")
+            if raw_title:
+                return {
+                    "type": "track",
+                    "title": raw_title,
+                    "performer": "Spotify",
+                    "url": track_url,
+                    "duration_sec": 0,
+                    "cover_url": thumb,
+                    "thumb_url": thumb,
+                    "isrc": None,
+                    "album": None,
+                    "total_tracks": 1,
+                }
+    except Exception as e:
+        logger.warning("Spotify oEmbed track fallback failed (%s): %s", track_id, e)
+
+    return None
+
+
 def inspect_spotify_metadata_sync(query: str) -> Optional[dict]:
     """
     Быстрая разведка метаданных трека/альбома/плейлиста в Spotify ДО запуска скачивания.
     Возвращает чистые поля performer, title, url, duration_sec, cover_url, isrc, album и total_tracks.
+    При недоступности Spotify API автоматически переключается на публичный Embed/oEmbed fallback.
     """
-    sp = get_spotify_client()
-    try:
-        parsed = parse_spotify_url(query)
-        if parsed:
-            kind, item_id = parsed
-            if kind == "track":
-                item = sp.track(item_id)
-                artists = ", ".join(a.get("name", "") for a in item.get("artists", []) if a.get("name"))
-                cover_url, thumb_url = extract_spotify_covers(item)
-                return {
-                    "type": "track",
-                    "title": item.get("name", "Без названия"),
-                    "performer": artists or "Spotify",
-                    "url": f"https://open.spotify.com/track/{item_id}",
-                    "duration_sec": int(item.get("duration_ms", 0) // 1000),
-                    "cover_url": cover_url,
-                    "thumb_url": thumb_url,
-                    "isrc": (item.get("external_ids") or {}).get("isrc"),
-                    "album": (item.get("album") or {}).get("name"),
-                    "total_tracks": 1,
-                }
-            elif kind == "album":
-                album = sp.album(item_id)
-                artists_set = set()
-                for a in album.get("artists", []):
-                    if a.get("name"):
-                        artists_set.add(a["name"])
-                for t in album.get("tracks", {}).get("items", []):
-                    for a in t.get("artists", []):
+    parsed = parse_spotify_url(query)
+    if parsed:
+        kind, item_id = parsed
+        if is_spotify_api_available():
+            try:
+                sp = get_spotify_client()
+                if kind == "track":
+                    item = sp.track(item_id)
+                    artists = ", ".join(a.get("name", "") for a in item.get("artists", []) if a.get("name"))
+                    cover_url, thumb_url = extract_spotify_covers(item)
+                    return {
+                        "type": "track",
+                        "title": item.get("name", "Без названия"),
+                        "performer": artists or "Spotify",
+                        "url": f"https://open.spotify.com/track/{item_id}",
+                        "duration_sec": int(item.get("duration_ms", 0) // 1000),
+                        "cover_url": cover_url,
+                        "thumb_url": thumb_url,
+                        "isrc": (item.get("external_ids") or {}).get("isrc"),
+                        "album": (item.get("album") or {}).get("name"),
+                        "total_tracks": 1,
+                    }
+                elif kind == "album":
+                    album = sp.album(item_id)
+                    artists_set = set()
+                    for a in album.get("artists", []):
                         if a.get("name"):
                             artists_set.add(a["name"])
-                total_tracks = album.get("total_tracks") or len(album.get("tracks", {}).get("items", []))
-                return {
-                    "type": "album",
-                    "title": album.get("name", "Альбом"),
-                    "performer": ", ".join(artists_set),
-                    "url": f"https://open.spotify.com/album/{item_id}",
-                    "total_tracks": total_tracks,
-                }
-            elif kind == "playlist":
-                playlist = sp.playlist(
-                    item_id,
-                    fields="name,tracks(total,items(track(artists(name))))",
-                )
-                tracks_data = playlist.get("tracks") or {}
-                artists_set = set()
-                for entry in tracks_data.get("items", []):
-                    track_obj = (entry or {}).get("track") or {}
-                    for a in track_obj.get("artists", []):
-                        if a.get("name"):
-                            artists_set.add(a["name"])
-                return {
-                    "type": "playlist",
-                    "title": playlist.get("name", "Плейлист"),
-                    "performer": ", ".join(artists_set),
-                    "url": f"https://open.spotify.com/playlist/{item_id}",
-                    "total_tracks": tracks_data.get("total", 0),
-                }
-        elif "spotify.com" not in query.lower():
+                    for t in album.get("tracks", {}).get("items", []):
+                        for a in t.get("artists", []):
+                            if a.get("name"):
+                                artists_set.add(a["name"])
+                    total_tracks = album.get("total_tracks") or len(album.get("tracks", {}).get("items", []))
+                    return {
+                        "type": "album",
+                        "title": album.get("name", "Альбом"),
+                        "performer": ", ".join(artists_set),
+                        "url": f"https://open.spotify.com/album/{item_id}",
+                        "total_tracks": total_tracks,
+                    }
+                elif kind == "playlist":
+                    playlist = sp.playlist(
+                        item_id,
+                        fields="name,tracks(total,items(track(artists(name))))",
+                    )
+                    tracks_data = playlist.get("tracks") or {}
+                    artists_set = set()
+                    for entry in tracks_data.get("items", []):
+                        track_obj = (entry or {}).get("track") or {}
+                        for a in track_obj.get("artists", []):
+                            if a.get("name"):
+                                artists_set.add(a["name"])
+                    return {
+                        "type": "playlist",
+                        "title": playlist.get("name", "Плейлист"),
+                        "performer": ", ".join(artists_set),
+                        "url": f"https://open.spotify.com/playlist/{item_id}",
+                        "total_tracks": tracks_data.get("total", 0),
+                    }
+            except Exception as e:
+                _handle_spotify_api_error(e)
+                logger.warning("Spotify API metadata inspect error (%s/%s): %s — trying embed fallback", kind, item_id, e)
+
+        if kind == "track":
+            return _inspect_spotify_embed_track_sync(item_id)
+
+        embed_col = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks=100)
+        if embed_col and not embed_col.get("error"):
+            artists_set = {
+                t.get("performer", "").strip()
+                for t in embed_col.get("tracks") or []
+                if t.get("performer")
+            }
+            return {
+                "type": kind,
+                "title": embed_col.get("title") or ("Альбом" if kind == "album" else "Плейлист"),
+                "performer": ", ".join(sorted(artists_set)),
+                "url": f"https://open.spotify.com/{kind}/{item_id}",
+                "total_tracks": embed_col.get("total_tracks", len(embed_col.get("tracks") or [])),
+            }
+        return None
+
+    if "spotify.com" not in query.lower() and is_spotify_api_available():
+        try:
             res = search_spotify_sync(query, limit=1)
             if res:
                 first = res[0]
@@ -258,8 +434,9 @@ def inspect_spotify_metadata_sync(query: str) -> Optional[dict]:
                     "album": first.get("album"),
                     "total_tracks": 1,
                 }
-    except Exception as e:
-        logger.warning("Metadata inspect error: %s", e)
+        except Exception as e:
+            _handle_spotify_api_error(e)
+            logger.warning("Metadata inspect search error: %s", e)
     return None
 
 
@@ -270,8 +447,14 @@ def inspect_spotify_collection_tracks_sync(
 ) -> dict:
     """
     Возвращает метаданные и список треков плейлиста или альбома Spotify (до max_tracks).
-    При 403/404 от Spotify Dev Mode (редакционные плейлисты) возвращает понятное поле error.
+    При 403/404 от Spotify Dev Mode или недействительных ключах автоматически падает в Embed fallback.
     """
+    if not is_spotify_api_available():
+        embed_res = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks)
+        if embed_res and not embed_res.get("error"):
+            return embed_res
+        return {"error": "Не удалось загрузить плейлист или альбом Spotify (проверь, что он публичный)."}
+
     sp = get_spotify_client()
     tracks: list[dict] = []
     seen_ids: set[str] = set()
@@ -374,6 +557,7 @@ def inspect_spotify_collection_tracks_sync(
                 "tracks": tracks,
             }
     except Exception as e:
+        _handle_spotify_api_error(e)
         err_str = str(e)
         logger.warning("Spotify API collection inspect failed (%s/%s): %s — trying embed fallback", kind, item_id, err_str)
         embed_res = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks)
@@ -501,31 +685,33 @@ def _enrich_embed_playlist_tracks_sync(tracks: list[dict]) -> None:
     by_id = {t["id"]: t for t in tracks if t.get("id")}
     tids = list(by_id.keys())
 
-    # 1. Пробуем быстрый батч через Spotipy (1 запрос до 50 треков)
-    try:
-        sp = get_spotify_client()
-        for start in range(0, len(tids), 50):
-            batch_ids = tids[start : start + 50]
-            resp = sp.tracks(batch_ids) or {}
-            for item in resp.get("tracks") or []:
-                if not isinstance(item, dict):
-                    continue
-                tid = item.get("id")
-                target = by_id.get(tid)
-                if not target:
-                    continue
-                c_url, t_url = extract_spotify_covers(item)
-                if c_url:
-                    target["cover_url"] = c_url
-                    target["thumb_url"] = t_url or c_url
-                isrc = (item.get("external_ids") or {}).get("isrc")
-                if isrc:
-                    target["isrc"] = isrc
-                album_name = (item.get("album") or {}).get("name")
-                if album_name:
-                    target["album"] = album_name
-    except Exception as e:
-        logger.info("Spotify batch tracks enrich skipped (%s) — using oEmbed covers", e)
+    # 1. Пробуем быстрый батч через Spotipy (1 запрос до 50 треков), если API доступен
+    if is_spotify_api_available():
+        try:
+            sp = get_spotify_client()
+            for start in range(0, len(tids), 50):
+                batch_ids = tids[start : start + 50]
+                resp = sp.tracks(batch_ids) or {}
+                for item in resp.get("tracks") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    tid = item.get("id")
+                    target = by_id.get(tid)
+                    if not target:
+                        continue
+                    c_url, t_url = extract_spotify_covers(item)
+                    if c_url:
+                        target["cover_url"] = c_url
+                        target["thumb_url"] = t_url or c_url
+                    isrc = (item.get("external_ids") or {}).get("isrc")
+                    if isrc:
+                        target["isrc"] = isrc
+                    album_name = (item.get("album") or {}).get("name")
+                    if album_name:
+                        target["album"] = album_name
+        except Exception as e:
+            _handle_spotify_api_error(e)
+            logger.info("Spotify batch tracks enrich skipped (%s) — using oEmbed covers", e)
 
     # 2. Для оставшихся без обложки — параллельный публичный Spotify oEmbed (без ограничений Dev Mode)
     missing = [t for t in tracks if not t.get("cover_url") and t.get("id")]
