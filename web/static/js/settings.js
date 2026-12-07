@@ -1037,60 +1037,427 @@ if (optMobileFullscreen) {
 
 const optWaveformSeek = document.getElementById('optWaveformSeek');
 const fpWaveform = document.getElementById('fpWaveform');
-const WAVEFORM_BARS = 64;
+const WAVEFORM_POINTS = 64;
 const waveformCache = new Map();
-let waveformBaseBars = [];
-let waveformFillBars = [];
+let waveformCanvas = null;
+let waveformCtx = null;
+let waveformPill = null;
+let waveformResizeObserver = null;
 let waveformActiveFileId = null;
 let waveformFetchSeq = 0;
+let waveformProgressPct = 0;
+let waveformRafId = null;
+let waveformLiveEnergy = 0;
+let waveformScrubAmount = 0;
+let waveformDisplayPeaks = new Float32Array(WAVEFORM_POINTS);
+let waveformTargetPeaks = new Float32Array(WAVEFORM_POINTS);
+let waveformLastAccent = '';
+let waveformAccentRgb = [29, 185, 84];
+
+function _parseCssColorToRgb(colorStr) {
+    if (!colorStr) return [29, 185, 84];
+    const s = colorStr.trim();
+    if (s.startsWith('#')) {
+        let hex = s.slice(1);
+        if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+        if (hex.length === 6) {
+            const n = parseInt(hex, 16);
+            if (!Number.isNaN(n)) return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+        }
+    }
+    const m = s.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+    return [29, 185, 84];
+}
+
+function _getWaveformAccentRgb() {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    if (raw && raw !== waveformLastAccent) {
+        waveformLastAccent = raw;
+        waveformAccentRgb = _parseCssColorToRgb(raw);
+    }
+    return waveformAccentRgb;
+}
+
+function _buildPlaceholderPeaks() {
+    const out = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const t = i / (WAVEFORM_POINTS - 1);
+        const env = Math.sin(t * Math.PI);
+        const wave = 0.25 + 0.55 * Math.abs(Math.sin(t * Math.PI * 4.5 + 0.4));
+        out[i] = Math.max(0.1, Math.min(0.95, wave * (0.45 + 0.55 * env)));
+    }
+    return out;
+}
+
+function _processWaveformPeaks(rawPeaks) {
+    if (!Array.isArray(rawPeaks) || rawPeaks.length === 0) {
+        return _buildPlaceholderPeaks();
+    }
+    const sampled = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const idx = Math.min(rawPeaks.length - 1, Math.floor((i / WAVEFORM_POINTS) * rawPeaks.length));
+        sampled[i] = Math.max(0, Math.min(100, Number(rawPeaks[idx]) || 0));
+    }
+
+    // Авто-контраст относительно 10-го и 95-го перцентилей трека (убирает «стену» на громком роке)
+    const sorted = Array.from(sampled).sort((a, b) => a - b);
+    const pLow = sorted[Math.floor(sorted.length * 0.1)] || 0;
+    const pHigh = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 100;
+    const span = Math.max(14, pHigh - pLow);
+
+    const contrasted = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const norm = Math.max(0, Math.min(1, (sampled[i] - pLow * 0.72) / (span + pLow * 0.28)));
+        // Нелинейная кривая подчёркивает рельеф: куплеты ниже, припевы и биты выше
+        contrasted[i] = 0.08 + 0.92 * Math.pow(norm, 1.85);
+    }
+
+    // Мягкое 3-точечное сглаживание + деликатное затухание на самых краях
+    const smooth = new Float32Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const prev = contrasted[Math.max(0, i - 1)];
+        const cur = contrasted[i];
+        const next = contrasted[Math.min(WAVEFORM_POINTS - 1, i + 1)];
+        let val = prev * 0.22 + cur * 0.56 + next * 0.22;
+        if (i === 0 || i === WAVEFORM_POINTS - 1) val *= 0.45;
+        else if (i === 1 || i === WAVEFORM_POINTS - 2) val *= 0.75;
+        smooth[i] = Math.max(0.06, Math.min(1, val));
+    }
+    return smooth;
+}
+
+function _resizeWaveformCanvas() {
+    if (!waveformCanvas || !fpWaveform) return;
+    const rect = fpWaveform.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(rect.width * dpr);
+    const targetH = Math.round(rect.height * dpr);
+    if (waveformCanvas.width !== targetW || waveformCanvas.height !== targetH) {
+        waveformCanvas.width = targetW;
+        waveformCanvas.height = targetH;
+    }
+}
+
+function _sampleLiveWaveformEnergy(nowMs) {
+    if (typeof audio === 'undefined' || audio.paused || userSettings.reducedMotion) {
+        return 0;
+    }
+    if (typeof audioFxAnalyser !== 'undefined' && audioFxAnalyser && typeof audioFxFreqData !== 'undefined' && audioFxFreqData) {
+        try {
+            audioFxAnalyser.getByteFrequencyData(audioFxFreqData);
+            let sum = 0;
+            const bins = Math.min(28, audioFxFreqData.length);
+            for (let i = 1; i < bins; i++) sum += audioFxFreqData[i];
+            const avg = sum / (Math.max(1, bins - 1) * 255);
+            return Math.min(1, Math.pow(avg * 1.45, 1.3));
+        } catch (_) {
+            // fallback ниже
+        }
+    }
+    return 0.18 + 0.14 * Math.sin(nowMs * 0.0055);
+}
+
+function _traceSmoothCurve(ctx, pts, baselineY, mirrorScale) {
+    const n = pts.length;
+    if (n < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baselineY);
+    ctx.lineTo(pts[0].x, baselineY - pts[0].amp * mirrorScale);
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const midX = (p0.x + p1.x) * 0.5;
+        const y0 = baselineY - p0.amp * mirrorScale;
+        const y1 = baselineY - p1.amp * mirrorScale;
+        const midY = (y0 + y1) * 0.5;
+        ctx.quadraticCurveTo(p0.x, y0, midX, midY);
+    }
+    const last = pts[n - 1];
+    ctx.lineTo(last.x, baselineY - last.amp * mirrorScale);
+    ctx.lineTo(last.x, baselineY);
+    ctx.closePath();
+}
+
+function _strokeSmoothTop(ctx, pts, baselineY) {
+    const n = pts.length;
+    if (n < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baselineY - pts[0].amp);
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const midX = (p0.x + p1.x) * 0.5;
+        const y0 = baselineY - p0.amp;
+        const y1 = baselineY - p1.amp;
+        ctx.quadraticCurveTo(p0.x, y0, midX, (y0 + y1) * 0.5);
+    }
+    const last = pts[n - 1];
+    ctx.lineTo(last.x, baselineY - last.amp);
+    ctx.stroke();
+}
+
+function _renderWaveformFrame(nowMs) {
+    waveformRafId = null;
+    if (!waveformCanvas || !waveformCtx || !userSettings.waveformSeek) return;
+
+    _resizeWaveformCanvas();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = waveformCanvas.width / dpr;
+    const h = waveformCanvas.height / dpr;
+    if (w <= 2 || h <= 2) return;
+
+    const ctx = waveformCtx;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    // Плавная интерполяция пиков, энергии и скраббинга
+    let maxDelta = 0;
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const diff = waveformTargetPeaks[i] - waveformDisplayPeaks[i];
+        if (Math.abs(diff) > 0.002) {
+            waveformDisplayPeaks[i] += diff * 0.18;
+            if (Math.abs(diff) > maxDelta) maxDelta = Math.abs(diff);
+        } else {
+            waveformDisplayPeaks[i] = waveformTargetPeaks[i];
+        }
+    }
+
+    const isScrubbing = Boolean(
+        typeof fpSeekWrapper !== 'undefined' && fpSeekWrapper && fpSeekWrapper.classList.contains('seeking')
+    );
+    const scrubTarget = isScrubbing ? 1 : 0;
+    waveformScrubAmount += (scrubTarget - waveformScrubAmount) * 0.24;
+    if (Math.abs(scrubTarget - waveformScrubAmount) < 0.005) waveformScrubAmount = scrubTarget;
+
+    const rawEnergy = _sampleLiveWaveformEnergy(nowMs || performance.now());
+    waveformLiveEnergy += (rawEnergy - waveformLiveEnergy) * 0.22;
+    if (rawEnergy === 0 && waveformLiveEnergy < 0.005) waveformLiveEnergy = 0;
+
+    const padX = 2;
+    const usableW = Math.max(1, w - padX * 2);
+    const baselineY = h * 0.65;
+    const maxTopAmp = baselineY - 4;
+    const playFrac = Math.max(0, Math.min(1, waveformProgressPct / 100));
+    const playX = padX + playFrac * usableW;
+    const playIdx = playFrac * (WAVEFORM_POINTS - 1);
+    const phase = (nowMs || 0) * 0.006;
+
+    const pts = new Array(WAVEFORM_POINTS);
+    for (let i = 0; i < WAVEFORM_POINTS; i++) {
+        const x = padX + (i / (WAVEFORM_POINTS - 1)) * usableW;
+        const dist = i - playIdx;
+        let val = waveformDisplayPeaks[i];
+
+        // Живая пульсация вокруг playhead в такт музыке
+        if (waveformLiveEnergy > 0.004) {
+            const localMask = Math.exp(-(dist * dist) / 14);
+            const ripple = 0.55 + 0.45 * Math.sin(phase - dist * 0.7);
+            val += localMask * waveformLiveEnergy * 0.28 * ripple;
+        }
+
+        // Эффект «купола/лупы» под пальцем при перемотке
+        if (waveformScrubAmount > 0.01) {
+            const dome = Math.exp(-(dist * dist) / 18);
+            val = val * (1 + 0.32 * dome * waveformScrubAmount) + 0.08 * dome * waveformScrubAmount;
+        }
+
+        pts[i] = { x, amp: Math.min(maxTopAmp, Math.max(2, val * maxTopAmp)) };
+    }
+
+    const [ar, ag, ab] = _getWaveformAccentRgb();
+    const isLight = document.documentElement.dataset.fpTheme === 'light';
+
+    // 1. Тонкая базовая линия
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.10)' : 'rgba(255, 255, 255, 0.10)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padX, baselineY + 0.5);
+    ctx.lineTo(w - padX, baselineY + 0.5);
+    ctx.stroke();
+
+    // 2. Непроигранная часть (справа от playhead)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(playX, 0, Math.max(0, w - playX), h);
+    ctx.clip();
+
+    const baseTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
+    if (isLight) {
+        baseTopGrad.addColorStop(0, 'rgba(15, 23, 42, 0.26)');
+        baseTopGrad.addColorStop(1, 'rgba(15, 23, 42, 0.06)');
+    } else {
+        baseTopGrad.addColorStop(0, 'rgba(255, 255, 255, 0.26)');
+        baseTopGrad.addColorStop(1, 'rgba(255, 255, 255, 0.06)');
+    }
+    _traceSmoothCurve(ctx, pts, baselineY, 1);
+    ctx.fillStyle = baseTopGrad;
+    ctx.fill();
+
+    // Непроигранное нижнее отражение
+    const baseReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
+    baseReflGrad.addColorStop(0, isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)');
+    baseReflGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
+    ctx.fillStyle = baseReflGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.32)' : 'rgba(255, 255, 255, 0.30)';
+    ctx.lineWidth = 1.25;
+    _strokeSmoothTop(ctx, pts, baselineY);
+    ctx.restore();
+
+    // 3. Проигранная часть (слева от playhead) с градиентом и светящимся контуром
+    if (playX > padX + 0.5) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, playX, h);
+        ctx.clip();
+
+        const fillTopGrad = ctx.createLinearGradient(0, baselineY - maxTopAmp, 0, baselineY);
+        fillTopGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.88)`);
+        fillTopGrad.addColorStop(0.65, `rgba(${ar}, ${ag}, ${ab}, 0.42)`);
+        fillTopGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0.14)`);
+        _traceSmoothCurve(ctx, pts, baselineY, 1);
+        ctx.fillStyle = fillTopGrad;
+        ctx.fill();
+
+        // Нижнее отражение проигранной части
+        const fillReflGrad = ctx.createLinearGradient(0, baselineY + 1.5, 0, h);
+        fillReflGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.34)`);
+        fillReflGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
+        _traceSmoothCurve(ctx, pts, baselineY + 1.5, -0.42);
+        ctx.fillStyle = fillReflGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 1)`;
+        ctx.lineWidth = 1.75;
+        ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.55)`;
+        ctx.shadowBlur = 6;
+        _strokeSmoothTop(ctx, pts, baselineY);
+        ctx.restore();
+    }
+
+    // 4. Светящийся курсор Playhead
+    const idxFloor = Math.min(WAVEFORM_POINTS - 1, Math.max(0, Math.floor(playIdx)));
+    const idxCeil = Math.min(WAVEFORM_POINTS - 1, idxFloor + 1);
+    const localT = playIdx - idxFloor;
+    const playAmp = pts[idxFloor].amp * (1 - localT) + pts[idxCeil].amp * localT;
+    const headTop = Math.max(2, baselineY - playAmp - 3 - waveformScrubAmount * 3);
+    const headBottom = Math.min(h - 2, baselineY + playAmp * 0.42 + 2 + waveformScrubAmount * 2);
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.96)`;
+    ctx.lineWidth = 2 + waveformScrubAmount * 0.6;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, 0.85)`;
+    ctx.shadowBlur = 10 + waveformScrubAmount * 6;
+    ctx.beginPath();
+    ctx.moveTo(playX, headTop);
+    ctx.lineTo(playX, headBottom);
+    ctx.stroke();
+
+    // Светящаяся точка-ядро на базовой линии
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(playX, baselineY, 2.2 + waveformScrubAmount * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Продолжаем 60fps цикл только если он реально нужен
+    const isPlayingVisible =
+        typeof isFullPlayerOpen !== 'undefined' &&
+        isFullPlayerOpen &&
+        typeof audio !== 'undefined' &&
+        !audio.paused &&
+        !document.hidden &&
+        !userSettings.reducedMotion;
+
+    if (
+        isPlayingVisible ||
+        isScrubbing ||
+        maxDelta > 0.002 ||
+        waveformLiveEnergy > 0.005 ||
+        Math.abs(scrubTarget - waveformScrubAmount) > 0.005
+    ) {
+        waveformRafId = requestAnimationFrame(_renderWaveformFrame);
+    }
+}
+
+function scheduleWaveformFrame() {
+    if (!waveformCanvas || !userSettings.waveformSeek) return;
+    if (waveformRafId === null) {
+        waveformRafId = requestAnimationFrame(_renderWaveformFrame);
+    }
+}
 
 function initWaveformBars() {
-    if (!fpWaveform || waveformBaseBars.length === WAVEFORM_BARS) return;
+    if (!fpWaveform || waveformCanvas) return;
     fpWaveform.innerHTML = '';
-    const baseLayer = document.createElement('div');
-    baseLayer.className = 'fp-waveform-layer fp-waveform-base';
-    const fillLayer = document.createElement('div');
-    fillLayer.className = 'fp-waveform-layer fp-waveform-fill';
 
-    waveformBaseBars = [];
-    waveformFillBars = [];
-    for (let i = 0; i < WAVEFORM_BARS; i++) {
-        const h = `${Math.round(18 + 26 * Math.abs(Math.sin((i / WAVEFORM_BARS) * Math.PI * 3.5)))}%`;
-        const b1 = document.createElement('span');
-        b1.className = 'wf-bar';
-        b1.style.height = h;
-        baseLayer.appendChild(b1);
-        waveformBaseBars.push(b1);
+    waveformCanvas = document.createElement('canvas');
+    waveformCanvas.className = 'fp-waveform-canvas';
+    waveformCtx = waveformCanvas.getContext('2d');
+    fpWaveform.appendChild(waveformCanvas);
 
-        const b2 = document.createElement('span');
-        b2.className = 'wf-bar';
-        b2.style.height = h;
-        fillLayer.appendChild(b2);
-        waveformFillBars.push(b2);
+    waveformPill = document.createElement('div');
+    waveformPill.className = 'fp-wf-pill';
+    waveformPill.textContent = '0:00';
+    fpWaveform.appendChild(waveformPill);
+
+    const initial = _buildPlaceholderPeaks();
+    waveformDisplayPeaks.set(initial);
+    waveformTargetPeaks.set(initial);
+
+    if (typeof ResizeObserver !== 'undefined') {
+        waveformResizeObserver = new ResizeObserver(() => {
+            _resizeWaveformCanvas();
+            scheduleWaveformFrame();
+        });
+        waveformResizeObserver.observe(fpWaveform);
     }
-    fpWaveform.appendChild(baseLayer);
-    fpWaveform.appendChild(fillLayer);
+
+    if (typeof audio !== 'undefined' && audio) {
+        audio.addEventListener('play', scheduleWaveformFrame);
+        audio.addEventListener('pause', scheduleWaveformFrame);
+    }
+    if (typeof fpSeekSlider !== 'undefined' && fpSeekSlider) {
+        fpSeekSlider.addEventListener('input', () => {
+            if (waveformPill && typeof formatTime === 'function') {
+                waveformPill.textContent = formatTime(parseFloat(fpSeekSlider.value) || 0);
+            }
+            scheduleWaveformFrame();
+        });
+        fpSeekSlider.addEventListener('change', scheduleWaveformFrame);
+    }
+
+    scheduleWaveformFrame();
 }
 
 function applyWaveformPeaks(peaks, isPlaceholder = false) {
     if (!fpWaveform) return;
     initWaveformBars();
     fpWaveform.classList.toggle('wf-loading', Boolean(isPlaceholder));
-    const count = waveformBaseBars.length;
-    for (let i = 0; i < count; i++) {
-        const val = Array.isArray(peaks) && peaks.length > 0
-            ? peaks[Math.min(peaks.length - 1, Math.floor((i / count) * peaks.length))]
-            : Math.round(18 + 28 * Math.abs(Math.sin((i / count) * Math.PI * 3.5)));
-        const h = `${Math.max(8, Math.min(100, Number(val) || 12))}%`;
-        waveformBaseBars[i].style.height = h;
-        waveformFillBars[i].style.height = h;
-    }
+    waveformTargetPeaks = _processWaveformPeaks(peaks);
+    scheduleWaveformFrame();
 }
 
 function updateWaveformProgress(pct) {
     if (!fpWaveform) return;
     const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-    fpWaveform.style.setProperty('--wf-progress', `${clamped.toFixed(3)}%`);
+    waveformProgressPct = clamped;
+    const pillPct = Math.max(8, Math.min(92, clamped));
+    fpWaveform.style.setProperty('--wf-progress', `${pillPct.toFixed(2)}%`);
+    if (waveformPill && typeof fpSeekWrapper !== 'undefined' && fpSeekWrapper && fpSeekWrapper.classList.contains('seeking')) {
+        if (typeof fpSeekSlider !== 'undefined' && fpSeekSlider && typeof formatTime === 'function') {
+            waveformPill.textContent = formatTime(parseFloat(fpSeekSlider.value) || 0);
+        }
+    }
+    scheduleWaveformFrame();
 }
 
 function loadWaveformForTrack(track) {

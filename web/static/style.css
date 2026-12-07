@@ -3393,7 +3393,7 @@ body.is-offline .track-item.offline-unavailable {
     border-color: var(--text-secondary);
 }
 
-/* ===== SoundCloud-style Waveform Progress Bar ===== */
+/* ===== Fluid Canvas Waveform Progress Bar ===== */
 .fp-waveform {
     display: none;
     position: absolute;
@@ -3403,7 +3403,7 @@ body.is-offline .track-item.offline-unavailable {
 }
 
 body.waveform-seek .fp-progress .seek-wrapper {
-    height: 38px;
+    height: 48px;
 }
 
 body.waveform-seek .fp-progress .seek-track,
@@ -3415,45 +3415,41 @@ body.waveform-seek .fp-waveform {
     display: block;
 }
 
-.fp-waveform-layer {
+.fp-waveform-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    transition: opacity 0.25s ease;
+}
+
+.fp-waveform.wf-loading .fp-waveform-canvas {
+    opacity: 0.55;
+}
+
+.fp-wf-pill {
     position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 2px;
-    padding: 2px 0;
-}
-
-.fp-waveform-fill {
-    clip-path: inset(0 calc(100% - var(--wf-progress, 0%)) 0 0);
-    will-change: clip-path;
-}
-
-.wf-bar {
-    flex: 1;
-    min-width: 2px;
-    max-width: 4px;
-    height: 20%;
+    top: -30px;
+    left: var(--wf-progress, 0%);
+    transform: translateX(-50%) translateY(4px) scale(0.92);
+    padding: 3px 8px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.24);
-    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.fp-waveform-fill .wf-bar {
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2px;
+    color: var(--accent-fg, #0b0f14);
     background: var(--accent);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 6;
 }
 
-.fp-waveform.wf-loading .wf-bar {
-    opacity: 0.65;
-}
-
-:root[data-fp-theme="light"] .fp-waveform-base .wf-bar {
-    background: rgba(15, 23, 42, 0.2);
-}
-
-:root[data-fp-theme="light"] .fp-waveform-fill .wf-bar {
-    background: var(--accent);
+.seek-wrapper.seeking .fp-wf-pill {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
 }
 
 /* ===== In-App Discover Search & Download Sheet ===== */

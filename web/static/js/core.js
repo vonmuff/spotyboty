@@ -342,6 +342,7 @@ function applyUserSettings() {
     document.body.classList.toggle('cover-halo', Boolean(userSettings.coverHalo));
     document.body.classList.toggle('cover-beat', Boolean(userSettings.coverBeat) && !userSettings.reducedMotion);
     document.body.classList.toggle('waveform-seek', Boolean(userSettings.waveformSeek));
+    if (typeof scheduleWaveformFrame === 'function') scheduleWaveformFrame();
     document.body.classList.toggle('hide-send-btn', Boolean(userSettings.hideSendBtn));
     document.body.classList.toggle('hide-delete-btn', Boolean(userSettings.hideDeleteBtn));
     document.body.classList.toggle('compact-list', userSettings.density === 'compact');
