@@ -144,33 +144,39 @@ function extractCoverPalette(img, coverUrl) {
 }
 
 const BOKEH_COUNT = 26;
-const DRIFT_SHAPE_COUNT = 22;
-const DRIFT_SHAPE_KINDS = ['triangle', 'diamond', 'hexagon', 'ring', 'square', 'cross'];
+const DRIFT_SHAPE_COUNT = 14;
+const DRIFT_SHAPE_KINDS = ['blob', 'pebble', 'squircle', 'pill'];
 let driftShapes = [];
 
 function spawnDriftShape(w, h, colorIdx, randomLife = false) {
-    const depth = 0.45 + Math.random() * 0.75; // параллакс-глубина (меньше = дальше и спокойнее)
-    const size = (14 + Math.random() * 34) * (0.75 + depth * 0.45);
+    const depth = 0.45 + Math.random() * 0.75; // параллакс-глубина
+    const size = (68 + Math.random() * 112) * (0.78 + depth * 0.38); // крупные пятна ~60–185px
     const angle = Math.random() * Math.PI * 2;
-    const speed = (0.18 + Math.random() * 0.36) * depth;
-    const variantRoll = Math.random();
-    const fillMode = variantRoll < 0.42 ? 'glass' : (variantRoll < 0.78 ? 'outline' : 'soft');
+    const speed = (0.14 + Math.random() * 0.28) * depth;
+    const kind = DRIFT_SHAPE_KINDS[Math.floor(Math.random() * DRIFT_SHAPE_KINDS.length)];
+    const lobes = kind === 'pebble' ? 5 : 7;
+    const lobeRadii = Array.from({ length: lobes }, () => 0.76 + Math.random() * 0.36);
+    const lobePhases = Array.from({ length: lobes }, () => Math.random() * Math.PI * 2);
     return {
         x: Math.random() * w,
         y: Math.random() * h,
-        vx: Math.cos(angle) * speed * 0.7,
-        vy: -Math.abs(Math.sin(angle) * speed) - 0.12 * depth,
+        vx: Math.cos(angle) * speed * 0.75,
+        vy: -Math.abs(Math.sin(angle) * speed) - 0.1 * depth,
         size,
-        kind: DRIFT_SHAPE_KINDS[Math.floor(Math.random() * DRIFT_SHAPE_KINDS.length)],
-        fillMode,
+        kind,
+        lobes,
+        lobeRadii,
+        lobePhases,
+        aspect: 0.58 + Math.random() * 0.34,
+        hasRim: Math.random() < 0.38,
         rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.014 * depth,
+        rotSpeed: (Math.random() - 0.5) * 0.008 * depth,
         swayPhase: Math.random() * Math.PI * 2,
-        swaySpeed: 0.008 + Math.random() * 0.012,
+        swaySpeed: 0.006 + Math.random() * 0.01,
+        morphPhase: Math.random() * Math.PI * 2,
         life: randomLife ? Math.random() : 0,
-        lifeSpeed: 0.0009 + Math.random() * 0.0012, // ~12–25 сек жизни
-        baseAlpha: (0.18 + Math.random() * 0.28) * (0.65 + depth * 0.35),
-        lineWidth: 1.2 + depth * 0.85,
+        lifeSpeed: 0.00075 + Math.random() * 0.001, // ~15–28 сек жизни
+        baseAlpha: (0.16 + Math.random() * 0.22) * (0.7 + depth * 0.3),
         colorIdx: colorIdx % 4,
     };
 }
@@ -181,14 +187,23 @@ function initDriftShapes(w, h) {
     );
 }
 
-function drawDriftPolygon(ctx, sides, r) {
+function traceOrganicBlob(ctx, rad, lobeRadii, lobePhases, morphPhase, aspect) {
+    const n = lobeRadii.length;
+    const pts = new Array(n);
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const wobble = 1 + 0.1 * Math.sin(morphPhase + lobePhases[i]);
+        const r = rad * lobeRadii[i] * wobble;
+        pts[i] = { x: Math.cos(a) * r, y: Math.sin(a) * r * aspect };
+    }
     ctx.beginPath();
-    for (let i = 0; i < sides; i++) {
-        const a = (i / sides) * Math.PI * 2 - Math.PI / 2;
-        const px = Math.cos(a) * r;
-        const py = Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+    const last = pts[n - 1];
+    const first = pts[0];
+    ctx.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
+    for (let i = 0; i < n; i++) {
+        const p0 = pts[i];
+        const p1 = pts[(i + 1) % n];
+        ctx.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
     }
     ctx.closePath();
 }
@@ -199,79 +214,52 @@ function drawDriftShape(ctx, s, r, g, b, alpha) {
     ctx.rotate(s.rot);
 
     // Плавный scale при спавне и растворении
-    const spawnT = Math.min(1, s.life / 0.18);
-    const fadeOutT = s.life > 0.78 ? Math.max(0, (1 - s.life) / 0.22) : 1;
-    const scale = 0.55 + 0.45 * (1 - Math.pow(1 - spawnT, 3)) * (0.85 + 0.15 * fadeOutT);
+    const spawnT = Math.min(1, s.life / 0.2);
+    const fadeOutT = s.life > 0.76 ? Math.max(0, (1 - s.life) / 0.24) : 1;
+    const scale = 0.58 + 0.42 * (1 - Math.pow(1 - spawnT, 3)) * (0.88 + 0.12 * fadeOutT);
     ctx.scale(scale, scale);
 
     const rad = s.size * 0.5;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
 
-    const strokeCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.85, alpha * 1.45).toFixed(3)})`;
-    const fillCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.45, alpha * 0.52).toFixed(3)})`;
-    const softFillCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.38, alpha * 0.72).toFixed(3)})`;
-
-    if (s.kind === 'ring') {
+    if (s.kind === 'blob' || s.kind === 'pebble') {
+        traceOrganicBlob(ctx, rad, s.lobeRadii, s.lobePhases, s.morphPhase, s.kind === 'pebble' ? s.aspect : 0.92);
+    } else if (s.kind === 'pill') {
+        const w = rad * 2.05;
+        const h = rad * (0.85 + s.aspect * 0.35);
+        const corner = h * 0.5;
         ctx.beginPath();
-        ctx.arc(0, 0, rad, 0, Math.PI * 2);
-        if (s.fillMode === 'glass') {
-            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(alpha * 0.22).toFixed(3)})`;
-            ctx.fill();
-        }
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = s.lineWidth * 1.15;
-        ctx.stroke();
-    } else if (s.kind === 'cross') {
-        const arm = rad * 0.85;
-        ctx.beginPath();
-        ctx.moveTo(-arm, 0);
-        ctx.lineTo(arm, 0);
-        ctx.moveTo(0, -arm);
-        ctx.lineTo(0, arm);
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = s.lineWidth * 1.35;
-        ctx.stroke();
+        ctx.moveTo(-w * 0.5 + corner, -h * 0.5);
+        ctx.arcTo(w * 0.5, -h * 0.5, w * 0.5, h * 0.5, corner);
+        ctx.arcTo(w * 0.5, h * 0.5, -w * 0.5, h * 0.5, corner);
+        ctx.arcTo(-w * 0.5, h * 0.5, -w * 0.5, -h * 0.5, corner);
+        ctx.arcTo(-w * 0.5, -h * 0.5, w * 0.5, -h * 0.5, corner);
+        ctx.closePath();
     } else {
-        if (s.kind === 'triangle') {
-            drawDriftPolygon(ctx, 3, rad);
-        } else if (s.kind === 'hexagon') {
-            drawDriftPolygon(ctx, 6, rad);
-        } else if (s.kind === 'diamond') {
-            ctx.beginPath();
-            ctx.moveTo(0, -rad * 1.15);
-            ctx.lineTo(rad * 0.78, 0);
-            ctx.lineTo(0, rad * 1.15);
-            ctx.lineTo(-rad * 0.78, 0);
-            ctx.closePath();
-        } else {
-            // rounded square
-            const side = rad * 1.55;
-            const half = side * 0.5;
-            const corner = Math.min(8, side * 0.24);
-            ctx.beginPath();
-            ctx.moveTo(-half + corner, -half);
-            ctx.arcTo(half, -half, half, half, corner);
-            ctx.arcTo(half, half, -half, half, corner);
-            ctx.arcTo(-half, half, -half, -half, corner);
-            ctx.arcTo(-half, -half, half, -half, corner);
-            ctx.closePath();
-        }
+        // Очень мягкий скруглённый squircle
+        const w = rad * 1.78;
+        const h = rad * (1.42 + s.aspect * 0.36);
+        const corner = Math.min(w, h) * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.5 + corner, -h * 0.5);
+        ctx.arcTo(w * 0.5, -h * 0.5, w * 0.5, h * 0.5, corner);
+        ctx.arcTo(w * 0.5, h * 0.5, -w * 0.5, h * 0.5, corner);
+        ctx.arcTo(-w * 0.5, h * 0.5, -w * 0.5, -h * 0.5, corner);
+        ctx.arcTo(-w * 0.5, -h * 0.5, w * 0.5, -h * 0.5, corner);
+        ctx.closePath();
+    }
 
-        if (s.fillMode === 'soft') {
-            ctx.fillStyle = softFillCol;
-            ctx.fill();
-        } else if (s.fillMode === 'glass') {
-            ctx.fillStyle = fillCol;
-            ctx.fill();
-            ctx.strokeStyle = strokeCol;
-            ctx.lineWidth = s.lineWidth;
-            ctx.stroke();
-        } else {
-            ctx.strokeStyle = strokeCol;
-            ctx.lineWidth = s.lineWidth;
-            ctx.stroke();
-        }
+    // Мягкий объёмный радиальный градиент внутри пятна
+    const grad = ctx.createRadialGradient(-rad * 0.22, -rad * 0.22, rad * 0.08, 0, 0, rad * 1.15);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(0.62, alpha * 1.35).toFixed(3)})`);
+    grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, ${Math.min(0.42, alpha * 0.78).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${(alpha * 0.14).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    if (s.hasRim) {
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(0.45, alpha * 0.95).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
     }
 
     ctx.restore();
@@ -378,6 +366,7 @@ function syncAmbientRuntime() {
                         const s = driftShapes[i];
                         s.life += s.lifeSpeed * mul * dt;
                         s.swayPhase += s.swaySpeed * mul * dt;
+                        s.morphPhase += 0.016 * mul * dt;
                         s.x += (s.vx + Math.sin(s.swayPhase) * 0.26) * mul * dt;
                         s.y += s.vy * mul * dt;
                         s.rot += s.rotSpeed * mul * dt;
