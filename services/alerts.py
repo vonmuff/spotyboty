@@ -17,6 +17,7 @@ _watchdog_task: Optional[asyncio.Task] = None
 _last_alert_at: dict[str, float] = {}
 
 COOKIE_ALERT_COOLDOWN_SEC = 6 * 3600
+SPOTIFY_KEY_ALERT_COOLDOWN_SEC = 12 * 3600
 WATCHDOG_INTERVAL_SEC = 60
 WATCHDOG_FAIL_THRESHOLD = 2
 
@@ -73,6 +74,25 @@ def check_ytdlp_error_for_cookies(err_text: str) -> None:
     try:
         _loop.call_soon_threadsafe(
             lambda: asyncio.create_task(send_admin_alert("yt_cookies", msg, COOKIE_ALERT_COOLDOWN_SEC))
+        )
+    except RuntimeError:
+        pass
+
+
+def notify_spotify_keys_failed(err_text: str) -> None:
+    """Thread-safe алерт админу, если ключи Spotify API перестали действовать."""
+    if not _bot or not ADMIN_ID or not _loop:
+        return
+    raw = (err_text or "unknown error").strip()
+    snippet = html.escape((raw.splitlines()[0] if raw else "unknown error")[:200])
+    msg = (
+        "🔑 <b>Ключи Spotify API перестали работать!</b>\n\n"
+        "Бот автоматически переключился на резервный режим (Embed + YouTube Music).\n"
+        f"Ошибка:\n<code>{snippet}</code>"
+    )
+    try:
+        _loop.call_soon_threadsafe(
+            lambda: asyncio.create_task(send_admin_alert("spotify_keys", msg, SPOTIFY_KEY_ALERT_COOLDOWN_SEC))
         )
     except RuntimeError:
         pass

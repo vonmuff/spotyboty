@@ -12,6 +12,7 @@ import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials
 
 from bot.config import SPOTIPY_CLIENT_ID, SPOTIPY_CLIENT_SECRET
+from services.alerts import notify_spotify_keys_failed
 from services.cache import find_blacklisted_artist
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,7 @@ def _handle_spotify_api_error(err: Exception) -> bool:
                 int(SPOTIFY_API_COOLDOWN_SEC),
             )
         _spotify_api_cooldown_until = now + SPOTIFY_API_COOLDOWN_SEC
+        notify_spotify_keys_failed(str(err))
     return is_auth_err
 
 
