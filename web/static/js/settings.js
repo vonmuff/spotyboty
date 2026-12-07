@@ -1202,11 +1202,12 @@ function _drawRibbonWave(ctx, xStart, xEnd, midY, maxAmp, freq, phase, ampScale,
         const headFade = Math.sin(Math.min(1, (1 - u) * 18) * Math.PI * 0.5);
         const envelope = Math.min(edgeFade, 0.35 + 0.65 * headFade);
 
-        // Рельеф трека + живая модуляция в такт музыке
+        // Рельеф трека + живая модуляция в такт музыке (с жёстким зажимом внутри границ canvas + glow)
         const peak = _samplePeakAt(peaks, globalFrac);
         const distToHead = Math.abs(x - playX);
-        const headBoost = Math.exp(-(distToHead * distToHead) / 1400) * (liveEnergy * 0.45 + scrubAmt * 0.4);
-        const dynamicAmp = maxAmp * ampScale * envelope * (0.28 + 0.72 * peak) * (0.65 + 0.55 * liveEnergy + headBoost);
+        const headBoost = Math.exp(-(distToHead * distToHead) / 1400) * (liveEnergy * 0.35 + scrubAmt * 0.3);
+        const rawAmp = maxAmp * ampScale * envelope * (0.28 + 0.72 * peak) * (0.55 + 0.42 * liveEnergy + headBoost);
+        const dynamicAmp = Math.min(maxAmp, rawAmp);
 
         const y = midY + Math.sin(x * freq + phase) * dynamicAmp;
         if (s === 0) ctx.moveTo(x, y);
@@ -1504,7 +1505,7 @@ function _renderWaveformFrame(nowMs) {
         const padX = 6;
         const usableW = Math.max(1, w - padX * 2);
         const midY = h * 0.5;
-        const maxAmp = h * 0.38;
+        const maxAmp = Math.max(4, midY - 7);
         const playX = padX + playFrac * usableW;
         const tSec = (nowMs || 0) * 0.001;
 
