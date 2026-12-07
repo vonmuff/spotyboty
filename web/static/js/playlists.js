@@ -1619,7 +1619,6 @@ function openFullPlayer() {
         if (!isFullPlayerOpen) return;
         refreshAllMarquees();
         syncAmbientRuntime();
-        if (typeof syncVinylTurntableRuntime === 'function') syncVinylTurntableRuntime();
     }, 460);
 }
 
@@ -1627,7 +1626,6 @@ function closeFullPlayer() {
     if (!isFullPlayerOpen) return;
     isFullPlayerOpen = false;
     syncAmbientRuntime();
-    if (typeof syncVinylTurntableRuntime === 'function') syncVinylTurntableRuntime();
     if (fpOpenTimer) {
         clearTimeout(fpOpenTimer);
         fpOpenTimer = null;

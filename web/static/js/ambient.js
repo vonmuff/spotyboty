@@ -529,13 +529,6 @@ function animateArtSwipeChange(direction) {
 fullPlayer.addEventListener('touchstart', (e) => {
     if (!isFullPlayerOpen || e.touches.length !== 1) return;
     if (e.target.closest('.seek-wrapper') || e.target.closest('button')) return;
-    if (
-        userSettings.coverStyle === 'vinyl' &&
-        e.target.closest('#fpArtBox') &&
-        !(typeof roomState !== 'undefined' && roomState.connected && typeof canControlRoomPlayback === 'function' && !canControlRoomPlayback())
-    ) {
-        return;
-    }
     swipeStartX = e.touches[0].clientX;
     swipeStartY = e.touches[0].clientY;
     swipeStartTime = Date.now();
