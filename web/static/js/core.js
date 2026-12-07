@@ -29,33 +29,33 @@ function getActiveAccentPresets() {
 }
 
 const FONT_PRESETS = {
-    rubik: {
-        family: "'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    manrope: {
+        family: "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
         href: null, // уже подключён в <head>
     },
-    jbmono: {
-        family: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-        href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap',
+    jakarta: {
+        family: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap',
+    },
+    space: {
+        family: "'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap',
+    },
+    unbounded: {
+        family: "'Unbounded', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        href: 'https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700&display=swap',
     },
     golos: {
         family: "'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
         href: 'https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap',
     },
-    manrope: {
-        family: "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        href: 'https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap',
-    },
-    comfortaa: {
-        family: "'Comfortaa', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        href: 'https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;500;600;700&display=swap',
-    },
-    system: {
-        family: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-        href: null,
+    jbmono: {
+        family: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+        href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap',
     },
 };
 
-const loadedFontKeys = new Set(['rubik', 'system']);
+const loadedFontKeys = new Set(['manrope']);
 
 function ensureFontLoaded(fontKey) {
     const preset = FONT_PRESETS[fontKey];
@@ -71,7 +71,7 @@ const DEFAULT_SETTINGS = {
     accent: 'spotify',
     accentTone: 'cool', // 'cool' | 'warm'
     accentFgMode: 'auto', // 'auto' | 'light' | 'dark'
-    fontFamily: 'rubik', // 'rubik' | 'jbmono' | 'golos' | 'manrope' | 'comfortaa' | 'system'
+    fontFamily: 'manrope', // 'manrope' | 'jakarta' | 'space' | 'unbounded' | 'golos' | 'jbmono'
     fpTheme: 'auto', // 'auto' | 'dark' | 'light'
     sortOrder: 'newest', // 'newest' | 'oldest' | 'title' | 'artist'
     density: 'normal', // 'normal' | 'compact'
@@ -331,7 +331,7 @@ function applyUserSettings() {
             if (p) btn.style.setProperty('--swatch', p.accent);
         });
     }
-    const fontKey = FONT_PRESETS[userSettings.fontFamily] ? userSettings.fontFamily : 'rubik';
+    const fontKey = FONT_PRESETS[userSettings.fontFamily] ? userSettings.fontFamily : 'manrope';
     ensureFontLoaded(fontKey);
     document.documentElement.style.setProperty('--app-font', FONT_PRESETS[fontKey].family);
     document.body.dataset.font = fontKey;

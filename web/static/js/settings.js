@@ -271,7 +271,7 @@ function syncSettingsUI() {
     const fontSegEl = document.getElementById('fontSegment');
     if (fontSegEl) {
         fontSegEl.querySelectorAll('.seg-btn').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.font === (userSettings.fontFamily || 'rubik'));
+            btn.classList.toggle('active', btn.dataset.font === (FONT_PRESETS[userSettings.fontFamily] ? userSettings.fontFamily : 'manrope'));
         });
     }
     fpThemeSegment.querySelectorAll('.seg-btn').forEach((btn) => {
@@ -989,7 +989,7 @@ if (fontSegment) {
     fontSegment.addEventListener('click', (e) => {
         const btn = e.target.closest('.seg-btn');
         if (!btn) return;
-        userSettings.fontFamily = btn.dataset.font || 'rubik';
+        userSettings.fontFamily = btn.dataset.font || 'manrope';
         saveUserSettings();
         applyUserSettings();
         syncSettingsUI();
