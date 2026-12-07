@@ -1400,10 +1400,11 @@ body[data-ambient-style="aurora"] .fp-bg-blur-layer {
     filter: blur(56px) saturate(1.2) brightness(0.14);
 }
 
-body[data-ambient-style="bokeh"] .fp-bg-blur-layer {
+body[data-ambient-style="bokeh"] .fp-bg-blur-layer,
+body[data-ambient-style="drift"] .fp-bg-blur-layer {
     animation: none !important;
     transform: translate3d(0, 0, 0) scale(1.06);
-    filter: blur(44px) saturate(1.4) brightness(0.36);
+    filter: blur(46px) saturate(1.4) brightness(0.30);
 }
 
 /* В режиме parallax делаем оба слоя чётче (меньше blur), чтобы отчётливо читалось встречное движение */
@@ -1599,7 +1600,8 @@ body[data-ambient-motion="vivid"] .aurora-wave.wave-3 { animation-duration: 7.2s
     pointer-events: none;
 }
 
-body[data-ambient-style="bokeh"] .fp-bg-bokeh {
+body[data-ambient-style="bokeh"] .fp-bg-bokeh,
+body[data-ambient-style="drift"] .fp-bg-bokeh {
     display: block;
 }
 

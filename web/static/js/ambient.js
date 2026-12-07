@@ -52,8 +52,9 @@ function applyAmbientPalette(targetPalette, instant = false) {
     // градиентные текстуры по 20–40 раз за время свайпа (это и вызывало глитчи/разрывы)
     writeAmbientPaletteVars(normalizedTarget);
 
-    // Для Canvas «Боке» можно безопасно и плавно морфить цвета (без перерисовки CSS-слоёв)
-    if (instant || userSettings.reducedMotion || !isFullPlayerOpen || userSettings.ambientStyle !== 'bokeh') {
+    // Для Canvas-режимов («Боке» и «Дрейф») можно безопасно и плавно морфить цвета (без перерисовки CSS-слоёв)
+    const isCanvasAmbient = userSettings.ambientStyle === 'bokeh' || userSettings.ambientStyle === 'drift';
+    if (instant || userSettings.reducedMotion || !isFullPlayerOpen || !isCanvasAmbient) {
         currentAmbientPalette = normalizedTarget;
         return;
     }
@@ -143,6 +144,138 @@ function extractCoverPalette(img, coverUrl) {
 }
 
 const BOKEH_COUNT = 26;
+const DRIFT_SHAPE_COUNT = 22;
+const DRIFT_SHAPE_KINDS = ['triangle', 'diamond', 'hexagon', 'ring', 'square', 'cross'];
+let driftShapes = [];
+
+function spawnDriftShape(w, h, colorIdx, randomLife = false) {
+    const depth = 0.45 + Math.random() * 0.75; // параллакс-глубина (меньше = дальше и спокойнее)
+    const size = (14 + Math.random() * 34) * (0.75 + depth * 0.45);
+    const angle = Math.random() * Math.PI * 2;
+    const speed = (0.18 + Math.random() * 0.36) * depth;
+    const variantRoll = Math.random();
+    const fillMode = variantRoll < 0.42 ? 'glass' : (variantRoll < 0.78 ? 'outline' : 'soft');
+    return {
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: Math.cos(angle) * speed * 0.7,
+        vy: -Math.abs(Math.sin(angle) * speed) - 0.12 * depth,
+        size,
+        kind: DRIFT_SHAPE_KINDS[Math.floor(Math.random() * DRIFT_SHAPE_KINDS.length)],
+        fillMode,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.014 * depth,
+        swayPhase: Math.random() * Math.PI * 2,
+        swaySpeed: 0.008 + Math.random() * 0.012,
+        life: randomLife ? Math.random() : 0,
+        lifeSpeed: 0.0009 + Math.random() * 0.0012, // ~12–25 сек жизни
+        baseAlpha: (0.18 + Math.random() * 0.28) * (0.65 + depth * 0.35),
+        lineWidth: 1.2 + depth * 0.85,
+        colorIdx: colorIdx % 4,
+    };
+}
+
+function initDriftShapes(w, h) {
+    driftShapes = Array.from({ length: DRIFT_SHAPE_COUNT }, (_, idx) =>
+        spawnDriftShape(w, h, idx, true)
+    );
+}
+
+function drawDriftPolygon(ctx, sides, r) {
+    ctx.beginPath();
+    for (let i = 0; i < sides; i++) {
+        const a = (i / sides) * Math.PI * 2 - Math.PI / 2;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+}
+
+function drawDriftShape(ctx, s, r, g, b, alpha) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rot);
+
+    // Плавный scale при спавне и растворении
+    const spawnT = Math.min(1, s.life / 0.18);
+    const fadeOutT = s.life > 0.78 ? Math.max(0, (1 - s.life) / 0.22) : 1;
+    const scale = 0.55 + 0.45 * (1 - Math.pow(1 - spawnT, 3)) * (0.85 + 0.15 * fadeOutT);
+    ctx.scale(scale, scale);
+
+    const rad = s.size * 0.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const strokeCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.85, alpha * 1.45).toFixed(3)})`;
+    const fillCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.45, alpha * 0.52).toFixed(3)})`;
+    const softFillCol = `rgba(${r}, ${g}, ${b}, ${Math.min(0.38, alpha * 0.72).toFixed(3)})`;
+
+    if (s.kind === 'ring') {
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        if (s.fillMode === 'glass') {
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(alpha * 0.22).toFixed(3)})`;
+            ctx.fill();
+        }
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = s.lineWidth * 1.15;
+        ctx.stroke();
+    } else if (s.kind === 'cross') {
+        const arm = rad * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(-arm, 0);
+        ctx.lineTo(arm, 0);
+        ctx.moveTo(0, -arm);
+        ctx.lineTo(0, arm);
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = s.lineWidth * 1.35;
+        ctx.stroke();
+    } else {
+        if (s.kind === 'triangle') {
+            drawDriftPolygon(ctx, 3, rad);
+        } else if (s.kind === 'hexagon') {
+            drawDriftPolygon(ctx, 6, rad);
+        } else if (s.kind === 'diamond') {
+            ctx.beginPath();
+            ctx.moveTo(0, -rad * 1.15);
+            ctx.lineTo(rad * 0.78, 0);
+            ctx.lineTo(0, rad * 1.15);
+            ctx.lineTo(-rad * 0.78, 0);
+            ctx.closePath();
+        } else {
+            // rounded square
+            const side = rad * 1.55;
+            const half = side * 0.5;
+            const corner = Math.min(8, side * 0.24);
+            ctx.beginPath();
+            ctx.moveTo(-half + corner, -half);
+            ctx.arcTo(half, -half, half, half, corner);
+            ctx.arcTo(half, half, -half, half, corner);
+            ctx.arcTo(-half, half, -half, -half, corner);
+            ctx.arcTo(-half, -half, half, -half, corner);
+            ctx.closePath();
+        }
+
+        if (s.fillMode === 'soft') {
+            ctx.fillStyle = softFillCol;
+            ctx.fill();
+        } else if (s.fillMode === 'glass') {
+            ctx.fillStyle = fillCol;
+            ctx.fill();
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = s.lineWidth;
+            ctx.stroke();
+        } else {
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = s.lineWidth;
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+}
 
 function initBokehParticles(w, h) {
     bokehParticles = Array.from({ length: BOKEH_COUNT }, (_, idx) => ({
@@ -167,11 +300,14 @@ function resizeBokehCanvas() {
         fpBokehCanvas.width = Math.round(w * dpr);
         fpBokehCanvas.height = Math.round(h * dpr);
         initBokehParticles(w, h);
+        initDriftShapes(w, h);
+    } else if (driftShapes.length === 0) {
+        initDriftShapes(w, h);
     }
 }
 
 window.addEventListener('resize', () => {
-    if (isFullPlayerOpen && userSettings.ambientStyle === 'bokeh') {
+    if (isFullPlayerOpen && (userSettings.ambientStyle === 'bokeh' || userSettings.ambientStyle === 'drift')) {
         resizeBokehCanvas();
     }
 });
@@ -181,7 +317,9 @@ function stopAmbientRuntime() {
         cancelAnimationFrame(ambientRafId);
         ambientRafId = null;
     }
-    if (fpBokehCanvas && (userSettings.ambientStyle !== 'bokeh' || userSettings.ambientMotion === 'off' || !userSettings.ambientBg)) {
+    const st = userSettings.ambientStyle;
+    const isCanvasStyle = st === 'bokeh' || st === 'drift';
+    if (fpBokehCanvas && (!isCanvasStyle || userSettings.ambientMotion === 'off' || !userSettings.ambientBg)) {
         const ctx = fpBokehCanvas.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, fpBokehCanvas.width, fpBokehCanvas.height);
     }
@@ -193,9 +331,9 @@ function syncAmbientRuntime() {
     const motion = userSettings.ambientMotion || 'medium';
     const bgEnabled = Boolean(userSettings.ambientBg) && !userSettings.reducedMotion;
     const isPlayingOrSwitching = !audio.paused || isSwitchingTrack;
-    const needsBokeh = isFullPlayerOpen && isPlayingOrSwitching && !document.hidden && bgEnabled && style === 'bokeh' && motion !== 'off';
+    const needsCanvas = isFullPlayerOpen && isPlayingOrSwitching && !document.hidden && bgEnabled && (style === 'bokeh' || style === 'drift') && motion !== 'off';
 
-    if (!needsBokeh) {
+    if (!needsCanvas) {
         stopAmbientRuntime();
         return;
     }
@@ -213,9 +351,9 @@ function syncAmbientRuntime() {
         const curMotion = userSettings.ambientMotion || 'medium';
         const curBgOn = Boolean(userSettings.ambientBg) && !userSettings.reducedMotion;
         const activePlay = !audio.paused || isSwitchingTrack;
-        const doBokeh = isFullPlayerOpen && activePlay && !document.hidden && curBgOn && curStyle === 'bokeh' && curMotion !== 'off';
+        const doCanvas = isFullPlayerOpen && activePlay && !document.hidden && curBgOn && (curStyle === 'bokeh' || curStyle === 'drift') && curMotion !== 'off';
 
-        if (!doBokeh) {
+        if (!doCanvas) {
             stopAmbientRuntime();
             return;
         }
@@ -231,31 +369,66 @@ function syncAmbientRuntime() {
 
                 const mul = curMotion === 'soft' ? 0.55 : (curMotion === 'vivid' ? 1.65 : 1);
 
-                for (const p of bokehParticles) {
-                    p.y += p.vy * mul * dt;
-                    p.phase += p.twinkleSpeed * mul * dt;
-                    p.x += (p.vx + Math.sin(p.phase) * 0.28) * mul * dt;
+                if (curStyle === 'drift') {
+                    if (driftShapes.length === 0) initDriftShapes(w, h);
+                    const isLight = document.documentElement.dataset.fpTheme === 'light';
+                    const themeAlphaMul = isLight ? 0.78 : 1.0;
 
-                    if (p.y < -p.r * 1.5) {
-                        p.y = h + p.r * 1.2;
-                        p.x = Math.random() * w;
+                    for (let i = 0; i < driftShapes.length; i++) {
+                        const s = driftShapes[i];
+                        s.life += s.lifeSpeed * mul * dt;
+                        s.swayPhase += s.swaySpeed * mul * dt;
+                        s.x += (s.vx + Math.sin(s.swayPhase) * 0.26) * mul * dt;
+                        s.y += s.vy * mul * dt;
+                        s.rot += s.rotSpeed * mul * dt;
+
+                        const outOfBounds =
+                            s.x < -s.size * 1.5 ||
+                            s.x > w + s.size * 1.5 ||
+                            s.y < -s.size * 1.5 ||
+                            s.y > h + s.size * 1.5;
+
+                        if (s.life >= 1 || outOfBounds) {
+                            driftShapes[i] = spawnDriftShape(w, h, i, false);
+                            continue;
+                        }
+
+                        // Плавное появление (0..0.18) и растворение (0.78..1.0)
+                        const fadeIn = Math.min(1, s.life / 0.18);
+                        const fadeOut = s.life > 0.78 ? Math.max(0, (1 - s.life) / 0.22) : 1;
+                        const alpha = s.baseAlpha * fadeIn * fadeOut * themeAlphaMul;
+                        if (alpha <= 0.005) continue;
+
+                        const [r, g, b] = currentAmbientPalette[s.colorIdx] || DEFAULT_AMBIENT_PALETTE[0];
+                        drawDriftShape(ctx, s, r, g, b, alpha);
                     }
-                    if (p.x < -p.r * 1.5) p.x = w + p.r;
-                    if (p.x > w + p.r * 1.5) p.x = -p.r;
+                } else {
+                    for (const p of bokehParticles) {
+                        p.y += p.vy * mul * dt;
+                        p.phase += p.twinkleSpeed * mul * dt;
+                        p.x += (p.vx + Math.sin(p.phase) * 0.28) * mul * dt;
 
-                    const [r, g, b] = currentAmbientPalette[p.colorIdx] || DEFAULT_AMBIENT_PALETTE[0];
-                    const twinkle = 0.65 + 0.35 * Math.sin(p.phase * 1.6);
-                    const a = Math.min(0.75, p.alpha * twinkle);
+                        if (p.y < -p.r * 1.5) {
+                            p.y = h + p.r * 1.2;
+                            p.x = Math.random() * w;
+                        }
+                        if (p.x < -p.r * 1.5) p.x = w + p.r;
+                        if (p.x > w + p.r * 1.5) p.x = -p.r;
 
-                    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-                    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`);
-                    grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(a * 0.42).toFixed(3)})`);
-                    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+                        const [r, g, b] = currentAmbientPalette[p.colorIdx] || DEFAULT_AMBIENT_PALETTE[0];
+                        const twinkle = 0.65 + 0.35 * Math.sin(p.phase * 1.6);
+                        const a = Math.min(0.75, p.alpha * twinkle);
 
-                    ctx.fillStyle = grad;
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-                    ctx.fill();
+                        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+                        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`);
+                        grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(a * 0.42).toFixed(3)})`);
+                        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
                 }
             }
         }
