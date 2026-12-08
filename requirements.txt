@@ -6,5 +6,5 @@ mutagen==1.48.1
 spotipy==2.26.0
 ytmusicapi==1.12.1
 Pillow==13.0.0
-# yt-dlp intentionally unpinned so YouTube extractors stay up to date
-yt-dlp
+# yt-dlp[default] includes yt-dlp-ejs (JS challenge solver) and stays unpinned for fresh YouTube extractors
+yt-dlp[default]
