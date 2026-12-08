@@ -382,15 +382,22 @@ def download_track_fast_sync(
     if cookies_path and os.path.isfile(cookies_path):
         base_opts["cookiefile"] = cookies_path
 
-    # Сначала пробуем строго один быстрый клиент tv_samsung (не дёргая 4 клиента сразу),
-    # и только при ошибке откатываемся на стандартную связку yt-dlp.
+    # Сначала пробуем быстрый одиночный клиент tv_samsung (без player_skip, который крашит yt-dlp 2026.12.06),
+    # затем tv_downgraded, и только в крайнем случае — стандартную связку yt-dlp.
     attempts = [
         {
             **base_opts,
             "extractor_args": {
                 "youtube": {
                     "player_client": ["tv_samsung"],
-                    "player_skip": ["webpage", "configs"],
+                }
+            },
+        },
+        {
+            **base_opts,
+            "extractor_args": {
+                "youtube": {
+                    "player_client": ["tv_downgraded"],
                 }
             },
         },

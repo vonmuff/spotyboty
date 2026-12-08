@@ -17,6 +17,7 @@ _watchdog_task: Optional[asyncio.Task] = None
 _last_alert_at: dict[str, float] = {}
 
 COOKIE_ALERT_COOLDOWN_SEC = 6 * 3600
+YTDLP_ERROR_ALERT_COOLDOWN_SEC = 4 * 3600
 SPOTIFY_KEY_ALERT_COOLDOWN_SEC = 12 * 3600
 WATCHDOG_INTERVAL_SEC = 60
 WATCHDOG_FAIL_THRESHOLD = 2
@@ -32,6 +33,15 @@ _COOKIE_ERROR_MARKERS = (
     "cookies are no longer valid",
     "cookies have expired",
     "invalid cookie",
+)
+
+_YTDLP_SYSTEM_ERROR_MARKERS = (
+    "requested format is not available",
+    "signature solving failed",
+    "challenge solving failed",
+    "only images are available",
+    "http error 403",
+    "new_player_ytcfg",
 )
 
 
@@ -60,23 +70,37 @@ async def send_admin_alert(key: str, text: str, cooldown_sec: float = 0.0) -> No
 
 
 def check_ytdlp_error_for_cookies(err_text: str) -> None:
-    """Thread-safe проверка ошибки yt-dlp: если YouTube отклонил cookies.txt — шлёт алерт админу."""
+    """Thread-safe проверка ошибки yt-dlp: шлёт алерт админу при протухших cookies или системном сбое yt-dlp."""
     if not err_text or not _bot or not ADMIN_ID or not _loop:
         return
     low = err_text.lower()
-    if not any(marker in low for marker in _COOKIE_ERROR_MARKERS):
-        return
     snippet = html.escape(err_text.strip().splitlines()[0][:200])
-    msg = (
-        "🍪 <b>Пора обновить cookies.txt!</b>\n\n"
-        f"YouTube отклонил запрос <code>yt-dlp</code>:\n<code>{snippet}</code>"
-    )
-    try:
-        _loop.call_soon_threadsafe(
-            lambda: asyncio.create_task(send_admin_alert("yt_cookies", msg, COOKIE_ALERT_COOLDOWN_SEC))
+
+    if any(marker in low for marker in _COOKIE_ERROR_MARKERS):
+        msg = (
+            "🍪 <b>Пора обновить cookies.txt!</b>\n\n"
+            f"YouTube отклонил запрос <code>yt-dlp</code>:\n<code>{snippet}</code>"
         )
-    except RuntimeError:
-        pass
+        try:
+            _loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(send_admin_alert("yt_cookies", msg, COOKIE_ALERT_COOLDOWN_SEC))
+            )
+        except RuntimeError:
+            pass
+        return
+
+    if any(marker in low for marker in _YTDLP_SYSTEM_ERROR_MARKERS):
+        msg = (
+            "⚠️ <b>Сбой загрузчика yt-dlp!</b>\n\n"
+            f"Ошибка:\n<code>{snippet}</code>\n\n"
+            "Проверь обновление <code>yt-dlp</code>, <code>yt-dlp-ejs</code> или <code>cookies.txt</code>."
+        )
+        try:
+            _loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(send_admin_alert("ytdlp_error", msg, YTDLP_ERROR_ALERT_COOLDOWN_SEC))
+            )
+        except RuntimeError:
+            pass
 
 
 def notify_spotify_keys_failed(err_text: str) -> None:
