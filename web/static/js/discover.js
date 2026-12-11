@@ -255,7 +255,7 @@ function getDiscoverButtonMeta(item) {
     return { label: 'Скачать', cls: '', disabled: false, fileId: null };
 }
 
-async function startCollectionImport(mode) {
+async function startCollectionImport(mode, targetPlaylistId = null) {
     if (!discoverCollection || !discoverItems.length) return;
     if (typeof isOfflineMode !== 'undefined' && isOfflineMode) return;
     haptic('medium');
@@ -280,7 +280,12 @@ async function startCollectionImport(mode) {
             method: 'POST',
             headers: { ...authHeaders(), 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ title, mode, tracks: tracksPayload }),
+            body: JSON.stringify({
+                title,
+                mode,
+                playlist_id: targetPlaylistId,
+                tracks: tracksPayload,
+            }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -332,10 +337,55 @@ function renderDiscoverResults() {
         const colCard = document.createElement('div');
         colCard.className = 'discover-collection-card discover-card-enter';
         const kindLabel = discoverCollection.type === 'album' ? 'Альбом' : 'Плейлист';
-        const totalTxt = discoverCollection.total_tracks > discoverCollection.loaded_tracks
-            ? `первые ${discoverCollection.loaded_tracks} из ${discoverCollection.total_tracks}`
-            : `${discoverCollection.loaded_tracks} треков`;
+        const loaded = discoverCollection.loaded_tracks || discoverItems.length;
+        const batchSize = discoverCollection.batch_size || 25;
+        const totalTxt = discoverCollection.total_tracks > loaded
+            ? `доступно ${loaded} из ${discoverCollection.total_tracks}`
+            : `${loaded} треков`;
         const cachedTxt = discoverCollection.cached_count > 0 ? ` · ${discoverCollection.cached_count} в кэше` : '';
+        const embedTxt = discoverCollection.source === 'embed' && discoverCollection.total_tracks >= 100
+            ? ' · макс. 100 (Embed)'
+            : '';
+
+        const hasExistingPl = Boolean(discoverCollection.existing_playlist_id);
+        const existingMissing = typeof discoverCollection.existing_playlist_missing_count === 'number'
+            ? discoverCollection.existing_playlist_missing_count
+            : loaded;
+        const missingAll = typeof discoverCollection.missing_all_count === 'number'
+            ? discoverCollection.missing_all_count
+            : loaded;
+
+        let primaryMode = 'new_playlist';
+        let primaryPlId = '';
+        let primaryLabel = loaded > batchSize
+            ? `В новый плейлист (+${batchSize} из ${loaded})`
+            : 'В новый плейлист';
+        let primaryDisabled = false;
+
+        if (hasExistingPl) {
+            primaryMode = 'existing_playlist';
+            primaryPlId = String(discoverCollection.existing_playlist_id);
+            if (existingMissing <= 0) {
+                primaryLabel = 'Все треки уже в плейлисте';
+                primaryDisabled = true;
+            } else {
+                const take = Math.min(batchSize, existingMissing);
+                primaryLabel = existingMissing > batchSize
+                    ? `Докачать +${take} из ${existingMissing}`
+                    : `Докачать +${take} в плейлист`;
+            }
+        }
+
+        let allLabel = 'Только во «Все»';
+        let allDisabled = false;
+        if (missingAll <= 0) {
+            allLabel = 'Все уже во «Все»';
+            allDisabled = true;
+        } else if (missingAll > batchSize) {
+            allLabel = `Во «Все» (+${batchSize} из ${missingAll})`;
+        } else if (missingAll < loaded) {
+            allLabel = `Докачать во «Все» (+${missingAll})`;
+        }
 
         colCard.innerHTML = `
             <div class="discover-col-head">
@@ -343,16 +393,19 @@ function renderDiscoverResults() {
                 <div class="discover-col-meta">
                     <div class="discover-col-kicker">${kindLabel} Spotify</div>
                     <div class="discover-col-title">${escapeHtml(discoverCollection.title || 'Плейлист')}</div>
-                    <div class="discover-col-sub">${escapeHtml(totalTxt)}${escapeHtml(cachedTxt)}</div>
+                    <div class="discover-col-sub">${escapeHtml(totalTxt)}${escapeHtml(cachedTxt)}${escapeHtml(embedTxt)}</div>
                 </div>
             </div>
             <div class="discover-col-actions">
-                <button class="discover-col-btn primary" type="button" data-col-mode="new_playlist">В новый плейлист</button>
-                <button class="discover-col-btn" type="button" data-col-mode="all">Только во «Все»</button>
+                <button class="discover-col-btn primary" type="button" data-col-mode="${primaryMode}" data-pl-id="${primaryPlId}"${primaryDisabled ? ' disabled' : ''}>${escapeHtml(primaryLabel)}</button>
+                <button class="discover-col-btn" type="button" data-col-mode="all"${allDisabled ? ' disabled' : ''}>${escapeHtml(allLabel)}</button>
             </div>
         `;
         colCard.querySelectorAll('.discover-col-btn').forEach((btn) => {
-            btn.addEventListener('click', () => startCollectionImport(btn.dataset.colMode || 'all'));
+            btn.addEventListener('click', () => {
+                const plId = btn.dataset.plId ? Number(btn.dataset.plId) : null;
+                startCollectionImport(btn.dataset.colMode || 'all', plId);
+            });
         });
         discoverResults.appendChild(colCard);
     }

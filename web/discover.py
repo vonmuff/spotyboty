@@ -11,7 +11,13 @@ import aiosqlite
 from aiohttp import web
 from aiogram.types import BufferedInputFile, FSInputFile
 
-from bot.config import DB_PATH, DOWNLOAD_TIMEOUT, MAX_COLLECTION_TRACKS, STORAGE_CHAT_ID
+from bot.config import (
+    COLLECTION_BATCH_SIZE,
+    DB_PATH,
+    DOWNLOAD_TIMEOUT,
+    MAX_COLLECTION_TRACKS,
+    STORAGE_CHAT_ID,
+)
 from bot.database import log_request
 from services.cache import (
     DOWNLOAD_SEMAPHORE,
@@ -350,6 +356,8 @@ async def discover_search(request: web.Request):
             "cover_url": col.get("cover_url", ""),
             "total_tracks": col.get("total_tracks", len(raw_items)),
             "loaded_tracks": len(raw_items),
+            "source": col.get("source", "api"),
+            "batch_size": COLLECTION_BATCH_SIZE,
         }
     elif sp_parsed and sp_parsed[0] == "track":
         meta = await asyncio.to_thread(inspect_spotify_metadata_sync, clean_q)
@@ -397,10 +405,37 @@ async def discover_search(request: web.Request):
                 logger.warning("Discover YTMusic fallback search failed for %r: %s", clean_q, e)
 
     # Проверяем, какие треки уже в общем кэше и какие уже в плейлисте пользователя
+    from web.server import MAX_PLAYLIST_NAME_LEN
+
     results = []
+    existing_pl_id: Optional[int] = None
+    existing_pl_name: Optional[str] = None
+    existing_pl_file_ids: set[str] = set()
+
     async with aiosqlite.connect(DB_PATH) as conn:
-        async with conn.execute("SELECT file_id FROM playlist WHERE user_id = ?", (user_id,)) as cur:
-            user_file_ids = {row[0] for row in await cur.fetchall()}
+        async with conn.execute("SELECT file_id, in_all FROM playlist WHERE user_id = ?", (user_id,)) as cur:
+            pl_rows = await cur.fetchall()
+            user_file_ids = {row[0] for row in pl_rows}
+            user_all_file_ids = {row[0] for row in pl_rows if row[1]}
+
+        if collection_meta is not None:
+            cand_name = (collection_meta["title"][:MAX_PLAYLIST_NAME_LEN]).strip() or "Плейлист Spotify"
+            async with conn.execute(
+                """
+                SELECT id, name FROM user_playlists
+                WHERE user_id = ? AND LOWER(name) = LOWER(?)
+                ORDER BY id DESC LIMIT 1
+                """,
+                (user_id, cand_name),
+            ) as cur:
+                row = await cur.fetchone()
+            if row:
+                existing_pl_id, existing_pl_name = row[0], row[1]
+                async with conn.execute(
+                    "SELECT file_id FROM playlist_items WHERE playlist_id = ?",
+                    (existing_pl_id,),
+                ) as cur:
+                    existing_pl_file_ids = {r[0] for r in await cur.fetchall()}
 
         for item in raw_items:
             if find_blacklisted_artist(item.get("performer", "")):
@@ -413,12 +448,21 @@ async def discover_search(request: web.Request):
                 "cached": bool(cached_fid),
                 "file_id": cached_fid,
                 "in_playlist": bool(cached_fid and cached_fid in user_file_ids),
+                "in_all": bool(cached_fid and cached_fid in user_all_file_ids),
+                "in_existing_playlist": bool(cached_fid and cached_fid in existing_pl_file_ids),
                 "active_job_id": active_job_id,
             })
 
     if collection_meta is not None:
         collection_meta["cached_count"] = sum(1 for r in results if r["cached"])
         collection_meta["in_playlist_count"] = sum(1 for r in results if r["in_playlist"])
+        collection_meta["missing_all_count"] = sum(1 for r in results if not r["in_all"])
+        if existing_pl_id is not None:
+            collection_meta["existing_playlist_id"] = existing_pl_id
+            collection_meta["existing_playlist_name"] = existing_pl_name
+            collection_meta["existing_playlist_missing_count"] = sum(
+                1 for r in results if not r["in_existing_playlist"]
+            )
         return web.json_response({"collection": collection_meta, "results": results})
 
     return web.json_response({"results": results})
@@ -711,6 +755,66 @@ async def discover_import_collection(request: web.Request):
 
     tracks = tracks[:MAX_COLLECTION_TRACKS]
     playlist_id: Optional[int] = None
+    raw_pl_id = body.get("playlist_id")
+    requested_pl_id = (
+        int(raw_pl_id)
+        if isinstance(raw_pl_id, int) or (isinstance(raw_pl_id, str) and raw_pl_id.isdigit())
+        else None
+    )
+
+    if mode == "existing_playlist":
+        if requested_pl_id is None:
+            return web.json_response({"error": "Не указан плейлист для докачки"}, status=400)
+        async with aiosqlite.connect(DB_PATH) as conn:
+            async with conn.execute(
+                "SELECT id FROM user_playlists WHERE id = ? AND user_id = ?",
+                (requested_pl_id, user_id),
+            ) as cur:
+                if not await cur.fetchone():
+                    return web.json_response({"error": "Плейлист не найден"}, status=404)
+        playlist_id = requested_pl_id
+
+    # Отфильтровываем треки, которые уже добавлены в целевое место, и берём порцию COLLECTION_BATCH_SIZE
+    missing_tracks = []
+    if mode in ("existing_playlist", "all"):
+        async with aiosqlite.connect(DB_PATH) as conn:
+            if mode == "existing_playlist" and playlist_id is not None:
+                async with conn.execute(
+                    "SELECT file_id FROM playlist_items WHERE playlist_id = ?",
+                    (playlist_id,),
+                ) as cur:
+                    existing_fids = {r[0] for r in await cur.fetchall()}
+            else:
+                async with conn.execute(
+                    "SELECT file_id FROM playlist WHERE user_id = ? AND in_all = 1",
+                    (user_id,),
+                ) as cur:
+                    existing_fids = {r[0] for r in await cur.fetchall()}
+
+            for tr in tracks:
+                t_url = str(tr.get("url") or "").strip()
+                t_title = str(tr.get("title") or "").strip()
+                t_perf = str(tr.get("performer") or "").strip()
+                if not t_url or not t_title:
+                    continue
+                cached_fid = await find_cached_track(conn, t_url, f"{t_perf} - {t_title}", exact_only=True)
+                if cached_fid and cached_fid in existing_fids:
+                    continue
+                missing_tracks.append(tr)
+    else:
+        missing_tracks = [
+            tr for tr in tracks
+            if str(tr.get("url") or "").strip() and str(tr.get("title") or "").strip()
+        ]
+
+    if not missing_tracks:
+        return web.json_response(
+            {"error": "Все доступные треки из этой коллекции уже добавлены"},
+            status=400,
+        )
+
+    batch_tracks = missing_tracks[:COLLECTION_BATCH_SIZE]
+    remaining = max(0, len(missing_tracks) - len(batch_tracks))
 
     if mode == "new_playlist":
         pl_name = (raw_title[:MAX_PLAYLIST_NAME_LEN]).strip() or "Плейлист Spotify"
@@ -743,7 +847,7 @@ async def discover_import_collection(request: web.Request):
 
     await log_request(
         user_id=user_id,
-        request=f"collection:{raw_title} ({len(tracks)} tracks, mode={mode})",
+        request=f"collection:{raw_title} ({len(batch_tracks)}/{len(missing_tracks)} tracks, mode={mode})",
         action="webapp_collection_import",
     )
 
@@ -755,18 +859,19 @@ async def discover_import_collection(request: web.Request):
         status="running",
         stage="running",
         completed=0,
-        total=len(tracks),
+        total=len(batch_tracks),
         added=0,
         failed=0,
         pct=0,
         playlist_id=playlist_id,
+        remaining=remaining,
     )
 
     asyncio.create_task(
         _run_collection_import_job(
             job_id=job_id,
             user_id=user_id,
-            tracks=tracks,
+            tracks=batch_tracks,
             playlist_id=playlist_id,
         )
     )
@@ -775,7 +880,8 @@ async def discover_import_collection(request: web.Request):
         {
             "status": "queued",
             "job_id": job_id,
-            "total": len(tracks),
+            "total": len(batch_tracks),
+            "remaining": remaining,
             "playlist_id": playlist_id,
         },
         status=202,
