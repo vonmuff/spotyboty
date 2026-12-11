@@ -95,6 +95,19 @@ async def init_db():
             )
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS collection_downloads (
+                user_id INTEGER NOT NULL,
+                collection_key TEXT NOT NULL,
+                track_id TEXT NOT NULL,
+                downloaded_at TEXT NOT NULL,
+                UNIQUE(user_id, collection_key, track_id)
+            )
+        """)
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_col_dl_user_key ON collection_downloads(user_id, collection_key)"
+        )
+
         for table in ("tracks", "playlist"):
             for col in ("title", "performer"):
                 try:

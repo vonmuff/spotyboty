@@ -445,7 +445,7 @@ def inspect_spotify_metadata_sync(query: str) -> Optional[dict]:
 def inspect_spotify_collection_tracks_sync(
     kind: str,
     item_id: str,
-    max_tracks: int = 50,
+    max_tracks: int = 200,
 ) -> dict:
     """
     Возвращает метаданные и список треков плейлиста или альбома Spotify (до max_tracks).
@@ -516,6 +516,7 @@ def inspect_spotify_collection_tracks_sync(
                 "cover_url": cover_url,
                 "total_tracks": total_tracks or len(tracks),
                 "tracks": tracks,
+                "source": "api",
             }
 
         if kind == "album":
@@ -526,30 +527,42 @@ def inspect_spotify_collection_tracks_sync(
             thumb_url = images[1].get("url", cover_url) if len(images) > 1 else cover_url
             total_tracks = int(album.get("total_tracks") or 0)
 
-            for item in (album.get("tracks") or {}).get("items") or []:
-                tid = item.get("id")
-                if not tid or tid in seen_ids:
-                    continue
-                seen_ids.add(tid)
-                artists = ", ".join(a.get("name", "") for a in (item.get("artists") or []) if a.get("name"))
-                if artists and find_blacklisted_artist(artists):
-                    continue
-                dur_sec = int((item.get("duration_ms") or 0) // 1000)
-                tracks.append({
-                    "id": tid,
-                    "url": f"https://open.spotify.com/track/{tid}",
-                    "source": "spotify",
-                    "title": (item.get("name") or "Без названия").strip(),
-                    "performer": artists or "Spotify",
-                    "duration_sec": dur_sec,
-                    "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}",
-                    "cover_url": cover_url,
-                    "thumb_url": thumb_url,
-                    "isrc": None,
-                    "album": title,
-                })
-                if len(tracks) >= max_tracks:
+            album_tracks_obj = album.get("tracks") or {}
+            page_items = album_tracks_obj.get("items") or []
+            next_page = album_tracks_obj.get("next")
+            offset = 0
+
+            while page_items and len(tracks) < max_tracks:
+                for item in page_items:
+                    tid = item.get("id")
+                    if not tid or tid in seen_ids:
+                        continue
+                    seen_ids.add(tid)
+                    artists = ", ".join(a.get("name", "") for a in (item.get("artists") or []) if a.get("name"))
+                    if artists and find_blacklisted_artist(artists):
+                        continue
+                    dur_sec = int((item.get("duration_ms") or 0) // 1000)
+                    tracks.append({
+                        "id": tid,
+                        "url": f"https://open.spotify.com/track/{tid}",
+                        "source": "spotify",
+                        "title": (item.get("name") or "Без названия").strip(),
+                        "performer": artists or "Spotify",
+                        "duration_sec": dur_sec,
+                        "duration": f"{dur_sec // 60}:{dur_sec % 60:02d}",
+                        "cover_url": cover_url,
+                        "thumb_url": thumb_url,
+                        "isrc": None,
+                        "album": title,
+                    })
+                    if len(tracks) >= max_tracks:
+                        break
+                if not next_page or len(tracks) >= max_tracks:
                     break
+                offset += len(page_items)
+                page = sp.album_tracks(item_id, limit=min(50, max_tracks - len(tracks)), offset=offset) or {}
+                page_items = page.get("items") or []
+                next_page = page.get("next")
 
             return {
                 "type": "album",
@@ -557,6 +570,7 @@ def inspect_spotify_collection_tracks_sync(
                 "cover_url": cover_url,
                 "total_tracks": total_tracks or len(tracks),
                 "tracks": tracks,
+                "source": "api",
             }
     except Exception as e:
         _handle_spotify_api_error(e)
@@ -577,7 +591,7 @@ def inspect_spotify_collection_tracks_sync(
 def _inspect_spotify_embed_collection_sync(
     kind: str,
     item_id: str,
-    max_tracks: int = 50,
+    max_tracks: int = 200,
 ) -> Optional[dict]:
     """
     Резервный парсер публичных плейлистов и альбомов через Spotify Embed (__NEXT_DATA__).
@@ -670,6 +684,7 @@ def _inspect_spotify_embed_collection_sync(
             "cover_url": cover_url,
             "total_tracks": len(raw_list),
             "tracks": tracks,
+            "source": "embed",
         }
     except Exception as e:
         logger.warning("Spotify embed fallback failed (%s/%s): %s", kind, item_id, e)
