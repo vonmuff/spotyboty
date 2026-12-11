@@ -4,14 +4,16 @@ import os
 import tempfile
 import time
 import zipfile
+from datetime import datetime
 from typing import Optional
 
 import aiosqlite
 from aiogram import types
 from aiogram.enums import ChatAction
-from aiogram.types import BufferedInputFile, FSInputFile
+from aiogram.types import BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.config import (
+    COLLECTION_BATCH_SIZE,
     COLLECTION_DOWNLOAD_TIMEOUT,
     DB_PATH,
     DOWNLOAD_TIMEOUT,
@@ -45,6 +47,39 @@ from services.spotify import (
 logger = logging.getLogger(__name__)
 
 MAX_DIRECT_AUDIO_DURATION = 20 * 60  # 20 минут (защита от стримов и лимита 50 МБ Telegram)
+COLLECTION_FAILED_TTL = 7200  # 2 часа не перекачивать ненайденные треки в рамках докачки
+_collection_failed_cache: dict[tuple[int, str], tuple[set[str], float]] = {}
+
+
+def _get_failed_collection_ids(user_id: int, collection_key: str) -> set[str]:
+    entry = _collection_failed_cache.get((user_id, collection_key))
+    if not entry:
+        return set()
+    ids, exp = entry
+    if exp <= time.monotonic():
+        _collection_failed_cache.pop((user_id, collection_key), None)
+        return set()
+    return set(ids)
+
+
+def _add_failed_collection_ids(user_id: int, collection_key: str, new_ids: set[str]) -> None:
+    if not new_ids:
+        return
+    existing = _get_failed_collection_ids(user_id, collection_key)
+    existing.update(new_ids)
+    _collection_failed_cache[(user_id, collection_key)] = (existing, time.monotonic() + COLLECTION_FAILED_TTL)
+
+
+async def reset_collection_download_progress(user_id: int, col_kind: str, col_id: str) -> None:
+    """Сбрасывает историю скачанных треков коллекции для пользователя."""
+    collection_key = f"spotify:{col_kind}:{col_id}"
+    _collection_failed_cache.pop((user_id, collection_key), None)
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute(
+            "DELETE FROM collection_downloads WHERE user_id = ? AND collection_key = ?",
+            (user_id, collection_key),
+        )
+        await conn.commit()
 
 
 async def process_and_send_download(
@@ -82,17 +117,6 @@ async def process_and_send_download(
                 await existing_status_msg.edit_text(block_text)
             else:
                 await target_message.answer(block_text)
-            return
-
-        if meta.get("type") in ("album", "playlist") and meta.get("total_tracks", 0) > MAX_COLLECTION_TRACKS:
-            limit_text = (
-                f"🚫 Слишком большой {('альбом' if meta['type'] == 'album' else 'плейлист')} "
-                f"({meta['total_tracks']} треков). Максимальный лимит: {MAX_COLLECTION_TRACKS} треков."
-            )
-            if existing_status_msg:
-                await existing_status_msg.edit_text(limit_text)
-            else:
-                await target_message.answer(limit_text)
             return
 
         if not extra_lookup_text and meta.get("type") == "track":
@@ -300,10 +324,13 @@ async def process_and_send_download(
                 )
 
                 downloaded_files: list[str] = []
+                downloaded_track_ids: dict[str, str] = {}
                 fallback_cover_bytes: Optional[bytes] = None
+                col_ctx: Optional[dict] = None
 
                 if is_collection and parsed_sp:
                     col_kind, col_id = parsed_sp
+                    collection_key = f"spotify:{col_kind}:{col_id}"
                     col_data = await asyncio.to_thread(
                         inspect_spotify_collection_tracks_sync,
                         col_kind,
@@ -316,17 +343,74 @@ async def process_and_send_download(
                         await status_msg.edit_text(err_msg)
                         return
 
+                    col_title = (col_data.get("title") or ("Альбом Spotify" if col_kind == "album" else "Плейлист Spotify")).strip()
+                    col_source = col_data.get("source") or "api"
+                    col_total_raw = int(col_data.get("total_tracks") or len(col_tracks))
+                    all_track_ids = {tr["id"] for tr in col_tracks if tr.get("id")}
+
+                    async with aiosqlite.connect(DB_PATH) as conn:
+                        async with conn.execute(
+                            "SELECT track_id FROM collection_downloads WHERE user_id = ? AND collection_key = ?",
+                            (user_id, collection_key),
+                        ) as cur:
+                            already_ids = {row[0] for row in await cur.fetchall()}
+
+                    failed_ids = _get_failed_collection_ids(user_id, collection_key)
+                    pending_tracks = [
+                        tr for tr in col_tracks
+                        if tr.get("id") and tr["id"] not in already_ids and tr["id"] not in failed_ids
+                    ]
+
+                    if not pending_tracks:
+                        done_cnt = len(already_ids & all_track_ids)
+                        reset_markup = InlineKeyboardMarkup(
+                            inline_keyboard=[
+                                [
+                                    InlineKeyboardButton(
+                                        text="🔄 Скачать заново",
+                                        callback_data=f"col_reset:{col_kind}:{col_id}",
+                                    )
+                                ]
+                            ]
+                        )
+                        extra_note = (
+                            "\nℹ️ Spotify Embed отдаёт максимум 100 треков."
+                            if col_source == "embed" and col_total_raw >= 100
+                            else ""
+                        )
+                        await status_msg.edit_text(
+                            f"✅ Все доступные треки из «{col_title}» уже скачаны ({done_cnt} из {len(col_tracks)}).{extra_note}",
+                            reply_markup=reset_markup,
+                        )
+                        return
+
+                    batch_tracks = pending_tracks[:COLLECTION_BATCH_SIZE]
+                    already_done = len(already_ids & all_track_ids)
+                    batch_total = len(batch_tracks)
                     total_col = len(col_tracks)
+                    batch_header = (
+                        f"🎵 {col_title}\n"
+                        f"📥 Часть: {batch_total} треков ({already_done + 1}–{already_done + batch_total} из {total_col})"
+                    )
+                    try:
+                        await status_msg.edit_text(f"{batch_header}\n⏳ Скачиваю 0 из {batch_total}...")
+                    except Exception:
+                        pass
+
                     deadline = time.monotonic() + COLLECTION_DOWNLOAD_TIMEOUT
                     cookies_path = get_cookies_path()
                     last_ui_update = 0.0
+                    batch_failed_ids: set[str] = set()
 
-                    for idx, tr in enumerate(col_tracks, 1):
+                    for idx, tr in enumerate(batch_tracks, 1):
                         if time.monotonic() >= deadline:
                             break
+                        tid = tr.get("id") or ""
                         t_title = tr.get("title") or "Track"
                         t_perf = tr.get("performer") or "Spotify"
                         if find_blacklisted_artist(t_perf):
+                            if tid:
+                                batch_failed_ids.add(tid)
                             continue
 
                         per_track_timeout = min(DOWNLOAD_TIMEOUT, max(10, int(deadline - time.monotonic())))
@@ -351,33 +435,52 @@ async def process_and_send_download(
 
                         if not f_path or not os.path.isfile(f_path):
                             rem = max(10, int(deadline - time.monotonic()))
-                            try:
-                                f_path = await asyncio.wait_for(
-                                    asyncio.to_thread(
-                                        download_ytsearch_fallback_sync,
-                                        f"{t_perf} - {t_title}",
-                                        temp_dir,
-                                        t_title,
-                                        t_perf,
-                                        cookies_path,
-                                    ),
-                                    timeout=min(DOWNLOAD_TIMEOUT, rem),
-                                )
-                            except (asyncio.TimeoutError, Exception):
-                                f_path = None
+                            if time.monotonic() < deadline:
+                                try:
+                                    f_path = await asyncio.wait_for(
+                                        asyncio.to_thread(
+                                            download_ytsearch_fallback_sync,
+                                            f"{t_perf} - {t_title}",
+                                            temp_dir,
+                                            t_title,
+                                            t_perf,
+                                            cookies_path,
+                                        ),
+                                        timeout=min(DOWNLOAD_TIMEOUT, rem),
+                                    )
+                                except (asyncio.TimeoutError, Exception):
+                                    f_path = None
 
                         if f_path and os.path.isfile(f_path):
                             downloaded_files.append(f_path)
+                            if tid:
+                                downloaded_track_ids[f_path] = tid
+                        elif tid and time.monotonic() < deadline:
+                            batch_failed_ids.add(tid)
 
                         now_m = time.monotonic()
-                        if now_m - last_ui_update >= 3.0 or idx == total_col:
+                        if now_m - last_ui_update >= 3.0 or idx == batch_total:
                             last_ui_update = now_m
                             try:
                                 await status_msg.edit_text(
-                                    f"{status_text}\n📥 Скачано {len(downloaded_files)} из {total_col}..."
+                                    f"{batch_header}\n📥 Скачано {len(downloaded_files)} из {batch_total}..."
                                 )
                             except Exception:
                                 pass
+
+                    _add_failed_collection_ids(user_id, collection_key, batch_failed_ids)
+                    col_ctx = {
+                        "kind": col_kind,
+                        "id": col_id,
+                        "key": collection_key,
+                        "title": col_title,
+                        "source": col_source,
+                        "total_raw": col_total_raw,
+                        "total_available": total_col,
+                        "all_track_ids": all_track_ids,
+                        "already_ids": already_ids,
+                        "failed_ids": failed_ids | batch_failed_ids,
+                    }
                 else:
                     if meta and meta.get("title") and meta.get("performer"):
                         search_q = f"{meta['performer']} - {meta['title']}"
@@ -441,7 +544,7 @@ async def process_and_send_download(
                         await status_msg.edit_text("🚫 Исполнитель этого трека находится в черном списке.")
                         return
 
-                    if len(safe_files) == 1:
+                    if len(safe_files) == 1 and not col_ctx:
                         file_path = safe_files[0]
                         f_title, f_perf = parse_filename_meta(file_path)
                         title = (meta["title"] if meta else None) or f_title
@@ -520,16 +623,102 @@ async def process_and_send_download(
                             zip_parts.append(current_zip_name)
 
                         for idx, part_name in enumerate(zip_parts, 1):
+                            cap = (
+                                f"📦 {col_ctx['title']} (архив {idx}/{len(zip_parts)})"
+                                if col_ctx
+                                else f"📦 Плейлист (Часть {idx} из {len(zip_parts)})"
+                            )
                             await target_message.answer_document(
                                 document=FSInputFile(part_name),
-                                caption=f"📦 Плейлист (Часть {idx} из {len(zip_parts)})",
+                                caption=cap,
                             )
                             await asyncio.sleep(1)
 
+                        if col_ctx:
+                            succeeded_ids = {
+                                downloaded_track_ids[fp]
+                                for fp in safe_files
+                                if fp in downloaded_track_ids
+                            }
+                            if succeeded_ids:
+                                now_iso = datetime.now().isoformat()
+                                async with aiosqlite.connect(DB_PATH) as conn:
+                                    await conn.executemany(
+                                        """
+                                        INSERT OR IGNORE INTO collection_downloads
+                                            (user_id, collection_key, track_id, downloaded_at)
+                                        VALUES (?, ?, ?, ?)
+                                        """,
+                                        [
+                                            (user_id, col_ctx["key"], tid, now_iso)
+                                            for tid in succeeded_ids
+                                        ],
+                                    )
+                                    await conn.commit()
+
+                            done_ids = col_ctx["already_ids"] | succeeded_ids
+                            done_now = len(done_ids & col_ctx["all_track_ids"])
+                            remaining_after = len(
+                                col_ctx["all_track_ids"] - done_ids - col_ctx["failed_ids"]
+                            )
+                            embed_note = (
+                                "\nℹ️ Spotify Embed отдаёт максимум 100 треков."
+                                if col_ctx["source"] == "embed" and col_ctx["total_raw"] >= 100
+                                else ""
+                            )
+
+                            if remaining_after > 0:
+                                next_batch = min(COLLECTION_BATCH_SIZE, remaining_after)
+                                more_markup = InlineKeyboardMarkup(
+                                    inline_keyboard=[
+                                        [
+                                            InlineKeyboardButton(
+                                                text=f"⬇️ Докачать следующие {next_batch}",
+                                                callback_data=f"col_more:{col_ctx['kind']}:{col_ctx['id']}",
+                                            )
+                                        ]
+                                    ]
+                                )
+                                await target_message.answer(
+                                    f"✅ Готово: скачано {len(safe_files)} треков "
+                                    f"({done_now} из {col_ctx['total_available']}, осталось {remaining_after})."
+                                    f"{embed_note}",
+                                    reply_markup=more_markup,
+                                )
+                            else:
+                                await target_message.answer(
+                                    f"✅ «{col_ctx['title']}» скачан полностью "
+                                    f"({done_now} из {col_ctx['total_available']})."
+                                    f"{embed_note}"
+                                )
+
                     await status_msg.delete()
                 else:
-                    logger.warning("Fallback downloader returned no files for query=%r", clean_query)
-                    await status_msg.edit_text("❌ Ничего не найдено.")
+                    if col_ctx:
+                        remaining_after = len(
+                            col_ctx["all_track_ids"] - col_ctx["already_ids"] - col_ctx["failed_ids"]
+                        )
+                        if remaining_after > 0:
+                            next_batch = min(COLLECTION_BATCH_SIZE, remaining_after)
+                            more_markup = InlineKeyboardMarkup(
+                                inline_keyboard=[
+                                    [
+                                        InlineKeyboardButton(
+                                            text=f"⬇️ Попробовать следующие {next_batch}",
+                                            callback_data=f"col_more:{col_ctx['kind']}:{col_ctx['id']}",
+                                        )
+                                    ]
+                                ]
+                            )
+                            await status_msg.edit_text(
+                                f"⚠️ Не удалось скачать треки из этой части. Осталось ещё {remaining_after}.",
+                                reply_markup=more_markup,
+                            )
+                        else:
+                            await status_msg.edit_text("❌ Не удалось скачать оставшиеся треки коллекции.")
+                    else:
+                        logger.warning("Fallback downloader returned no files for query=%r", clean_query)
+                        await status_msg.edit_text("❌ Ничего не найдено.")
             except Exception as e:
                 logger.exception("Download processing error for query=%r", clean_query)
                 await status_msg.edit_text(f"❌ Ошибка: {e}")

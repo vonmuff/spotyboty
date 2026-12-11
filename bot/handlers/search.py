@@ -10,7 +10,11 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.config import DB_PATH
 from bot.database import log_request
-from bot.handlers.downloads import process_and_send_download, process_direct_url_download
+from bot.handlers.downloads import (
+    process_and_send_download,
+    process_direct_url_download,
+    reset_collection_download_progress,
+)
 from services.cache import find_cached_track
 from services.downloader import get_ytmusic_client
 from services.spotify import normalize_query, parse_external_media_url, search_spotify_sync
@@ -201,6 +205,57 @@ async def cq_search_page(callback: types.CallbackQuery):
     except Exception:
         pass
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("col_more:"))
+async def cq_collection_more(callback: types.CallbackQuery):
+    """Докачивает следующую порцию треков из плейлиста/альбома Spotify."""
+    parts = callback.data.split(":", 2)
+    if len(parts) != 3 or parts[1] not in ("playlist", "album") or not parts[2]:
+        await callback.answer("Некорректная ссылка коллекции")
+        return
+
+    col_kind, col_id = parts[1], parts[2]
+    url = f"https://open.spotify.com/{col_kind}/{col_id}"
+    await callback.answer("Запускаю следующую часть...")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    await process_and_send_download(
+        target_message=callback.message,
+        user_id=callback.from_user.id,
+        clean_query=url,
+        cache_key=url,
+        status_text="⏳ Загружаю следующую часть...",
+    )
+
+
+@router.callback_query(F.data.startswith("col_reset:"))
+async def cq_collection_reset(callback: types.CallbackQuery):
+    """Сбрасывает прогресс скачивания коллекции и начинает с первой порции."""
+    parts = callback.data.split(":", 2)
+    if len(parts) != 3 or parts[1] not in ("playlist", "album") or not parts[2]:
+        await callback.answer("Некорректная ссылка коллекции")
+        return
+
+    col_kind, col_id = parts[1], parts[2]
+    url = f"https://open.spotify.com/{col_kind}/{col_id}"
+    await reset_collection_download_progress(callback.from_user.id, col_kind, col_id)
+    await callback.answer("Сбросил прогресс, качаю заново...")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+    await process_and_send_download(
+        target_message=callback.message,
+        user_id=callback.from_user.id,
+        clean_query=url,
+        cache_key=url,
+        status_text="⏳ Скачиваю с начала...",
+    )
 
 
 @router.message(F.text)
