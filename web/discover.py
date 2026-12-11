@@ -454,6 +454,11 @@ async def discover_search(request: web.Request):
             })
 
     if collection_meta is not None:
+        if not results:
+            return web.json_response({
+                "results": [],
+                "error": "Не удалось получить доступные треки из этого плейлиста (возможно, он приватный, пустой или треки ограничены).",
+            })
         collection_meta["cached_count"] = sum(1 for r in results if r["cached"])
         collection_meta["in_playlist_count"] = sum(1 for r in results if r["in_playlist"])
         collection_meta["missing_all_count"] = sum(1 for r in results if not r["in_all"])

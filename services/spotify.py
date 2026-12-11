@@ -18,7 +18,7 @@ from services.cache import find_blacklisted_artist
 logger = logging.getLogger(__name__)
 
 SPOTIFY_URL_RE = re.compile(
-    r"https?://open\.spotify\.com/(?:intl-[a-zA-Z0-9-]+/)?(track|album|playlist)/([A-Za-z0-9]+)"
+    r"(?:https?://)?open\.spotify\.com/(?:intl-[a-zA-Z0-9-]+/)?(?:user/[^/\s]+/)?(track|album|playlist)/([A-Za-z0-9]+)"
 )
 SHORT_SPOTIFY_URL_RE = re.compile(r"https?://(?:spotify\.link|spoti\.fi)/\S+")
 YOUTUBE_URL_RE = re.compile(
@@ -481,7 +481,7 @@ def inspect_spotify_collection_tracks_sync(
                 if not items:
                     break
                 for entry in items:
-                    item = (entry or {}).get("track") or {}
+                    item = (entry or {}).get("track") or (entry or {}).get("item") or {}
                     tid = item.get("id")
                     if not tid or tid in seen_ids:
                         continue
@@ -509,6 +509,15 @@ def inspect_spotify_collection_tracks_sync(
                 if not page.get("next"):
                     break
                 offset += len(items)
+
+            if not tracks:
+                logger.warning("Spotify API returned 0 tracks for playlist/%s — trying embed fallback", item_id)
+                embed_res = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks)
+                if embed_res and embed_res.get("tracks"):
+                    return embed_res
+                return {
+                    "error": "В этом плейлисте нет доступных треков (возможно, он приватный или пустой)."
+                }
 
             return {
                 "type": "playlist",
@@ -563,6 +572,15 @@ def inspect_spotify_collection_tracks_sync(
                 page = sp.album_tracks(item_id, limit=min(50, max_tracks - len(tracks)), offset=offset) or {}
                 page_items = page.get("items") or []
                 next_page = page.get("next")
+
+            if not tracks:
+                logger.warning("Spotify API returned 0 tracks for album/%s — trying embed fallback", item_id)
+                embed_res = _inspect_spotify_embed_collection_sync(kind, item_id, max_tracks)
+                if embed_res and embed_res.get("tracks"):
+                    return embed_res
+                return {
+                    "error": "В этом альбоме нет доступных треков."
+                }
 
             return {
                 "type": "album",
