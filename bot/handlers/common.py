@@ -23,17 +23,24 @@ async def cmd_start(message: types.Message):
 @router.message(F.text == "🆘 Как пользоваться")
 async def btn_help(message: types.Message):
     await message.answer(
-        "Просто скинь мне название трека или ссылку на Spotify, YouTube, YouTube Music или SoundCloud.\n"
-        "При поиске по тексту я предложу 5 вариантов с листанием (треки с пометкой ⚡️ загружаются мгновенно из кэша)."
+        "<b>How to use SpotyBoty</b>\n\n"
+        "• Send a song name (<code>Artist - Title</code> works best) or paste a link from Spotify (track, album, or playlist), YouTube, YouTube Music, or SoundCloud.\n"
+        "• Text search shows results you can flip through. Tracks marked with ⚡ are already cached and sent right away.\n"
+        "• Open <b>Мой плейлист</b> to launch the Mini App: search and import Spotify playlists in-app, organize playlists, adjust the EQ, check your listening stats, or start a Jam Room with friends.\n"
+        "• Send <code>/app</code> to install SpotyBoty as a standalone PWA with offline playback.",
+        parse_mode="HTML",
     )
 
 
 @router.message(F.text == "ℹ️ О боте")
 async def btn_info(message: types.Message):
     await message.answer(
-        "Музыкальный Бот\n\n"
-        "Ищет треки по названию и скачивает по ссылкам Spotify, YouTube, YouTube Music и SoundCloud. "
-        "Позволяет собирать свой плейлист прямо в Telegram. Блокирует поиск и скачивание треков авторов из россии."
+        "<b>SpotyBoty</b>\n\n"
+        "A self-hosted Telegram music bot, Mini App, and offline PWA. "
+        "It searches and downloads tracks, albums, and playlists from Spotify, YouTube, YouTube Music, and SoundCloud, and syncs your library in real time.\n\n"
+        "The player includes a 64-bar waveform seekbar, 6-band EQ, EBU R128 loudness normalization, Jam Rooms for synchronized group listening, listening stats, and offline storage via <code>/app</code>.\n\n"
+        "Search and downloads for artists from Russia are blocked.",
+        parse_mode="HTML",
     )
 
 
