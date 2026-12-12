@@ -183,10 +183,10 @@ function updateSleepBadge() {
     if (sleepMode === 'off') {
         sleepTimerBadge.textContent = '';
     } else if (sleepMode === 'track') {
-        sleepTimerBadge.textContent = 'После трека';
+        sleepTimerBadge.textContent = 'After track';
     } else {
         const remSec = Math.max(0, Math.ceil((sleepEndAt - Date.now()) / 1000));
-        sleepTimerBadge.textContent = `Осталось ${formatTime(remSec)}`;
+        sleepTimerBadge.textContent = `${formatTime(remSec)} left`;
     }
 }
 

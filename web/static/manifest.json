@@ -1,7 +1,7 @@
 {
   "name": "SpotyBoty",
   "short_name": "SpotyBoty",
-  "description": "Персональный музыкальный плеер с оффлайн-режимом",
+  "description": "Personal music player with offline mode",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

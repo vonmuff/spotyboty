@@ -161,7 +161,7 @@ function initEqGraphElements() {
             dot.type = 'button';
             dot.className = 'eq-dot';
             dot.dataset.bandIdx = String(idx);
-            dot.setAttribute('aria-label', `${EQ_BAND_LABELS[idx]} эквалайзер`);
+            dot.setAttribute('aria-label', `${EQ_BAND_LABELS[idx]} equalizer band`);
             dot.style.left = `${(eqBandX(idx) / EQ_SVG_W) * 100}%`;
             dot.style.top = '50%';
             eqDotsLayer.appendChild(dot);
@@ -404,9 +404,9 @@ function applyAudioFxParams() {
             eqLoudnessBadge.textContent = '';
         } else if (typeof audioFxActiveTrackLufs === 'number' && Number.isFinite(audioFxActiveTrackLufs)) {
             const sign = normDb >= 0 ? '+' : '';
-            eqLoudnessBadge.textContent = `${audioFxActiveTrackLufs.toFixed(1)} LUFS (${sign}${normDb.toFixed(1)} дБ)`;
+            eqLoudnessBadge.textContent = `${audioFxActiveTrackLufs.toFixed(1)} LUFS (${sign}${normDb.toFixed(1)} dB)`;
         } else {
-            eqLoudnessBadge.textContent = 'Автолимитер';
+            eqLoudnessBadge.textContent = 'Auto-limiter';
         }
     }
 }

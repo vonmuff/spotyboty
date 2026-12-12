@@ -176,7 +176,7 @@ function updateDiscoverTargetHint() {
     if (!discoverTargetHint) return;
     const activePl = typeof getActiveCustomPlaylist === 'function' ? getActiveCustomPlaylist() : null;
     if (activePl) {
-        discoverTargetHint.textContent = `Треки добавятся в «${activePl.emoji || '🎧'} ${activePl.name}» и во «Все»`;
+        discoverTargetHint.textContent = `Tracks will be added to "${activePl.emoji || '🎧'} ${activePl.name}" and "All"`;
         discoverTargetHint.style.display = 'block';
     } else {
         discoverTargetHint.style.display = 'none';
@@ -237,22 +237,22 @@ function getDiscoverButtonMeta(item) {
     const job = discoverJobStates.get(item.url);
     if (job) {
         if (job.status === 'done') {
-            return { label: '▶ Слушать', cls: 'done', disabled: false, fileId: job.fileId || item.file_id };
+            return { label: '▶ Play', cls: 'done', disabled: false, fileId: job.fileId || item.file_id };
         }
         if (job.status === 'queued' || job.status === 'running') {
-            return { label: job.text || '⬇️ Качаю...', cls: 'busy', disabled: true, fileId: null };
+            return { label: job.text || '⬇️ Downloading...', cls: 'busy', disabled: true, fileId: null };
         }
         if (job.status === 'error') {
-            return { label: '↻ Повторить', cls: 'error', disabled: false, fileId: null };
+            return { label: '↻ Retry', cls: 'error', disabled: false, fileId: null };
         }
     }
     if (item.in_playlist && item.file_id) {
-        return { label: '▶ Слушать', cls: 'done', disabled: false, fileId: item.file_id };
+        return { label: '▶ Play', cls: 'done', disabled: false, fileId: item.file_id };
     }
     if (item.cached) {
-        return { label: 'Добавить', cls: 'cached', disabled: false, fileId: item.file_id };
+        return { label: 'Add', cls: 'cached', disabled: false, fileId: item.file_id };
     }
-    return { label: 'Скачать', cls: '', disabled: false, fileId: null };
+    return { label: 'Download', cls: '', disabled: false, fileId: null };
 }
 
 async function startCollectionImport(mode, targetPlaylistId = null) {
@@ -260,7 +260,7 @@ async function startCollectionImport(mode, targetPlaylistId = null) {
     if (typeof isOfflineMode !== 'undefined' && isOfflineMode) return;
     haptic('medium');
 
-    const title = discoverCollection.title || 'Плейлист Spotify';
+    const title = discoverCollection.title || 'Spotify Playlist';
     const tracksPayload = discoverItems.map((it) => ({
         url: it.url,
         title: it.title,
@@ -301,7 +301,7 @@ async function startCollectionImport(mode, targetPlaylistId = null) {
             status: 'running',
             stage: 'running',
             pct: 2,
-            text: 'Загрузка...',
+            text: 'Loading...',
             title,
             performer: '',
         });
@@ -326,8 +326,8 @@ function renderDiscoverResults() {
     if (!discoverItems.length) {
         const q = (discoverInput?.value || '').trim();
         discoverResults.innerHTML = q.length >= 2
-            ? '<div class="discover-empty">Ничего не найдено. Попробуй другой запрос или вставь прямую ссылку.</div>'
-            : '<div class="discover-empty">Введи название трека, артиста или вставь ссылку Spotify / YouTube / SoundCloud</div>';
+            ? '<div class="discover-empty">Nothing found. Try another query or paste a direct link.</div>'
+            : '<div class="discover-empty">Enter a track or artist name, or paste a Spotify / YouTube / SoundCloud link</div>';
         return;
     }
 
@@ -336,15 +336,15 @@ function renderDiscoverResults() {
     if (discoverCollection) {
         const colCard = document.createElement('div');
         colCard.className = 'discover-collection-card discover-card-enter';
-        const kindLabel = discoverCollection.type === 'album' ? 'Альбом' : 'Плейлист';
+        const kindLabel = discoverCollection.type === 'album' ? 'Album' : 'Playlist';
         const loaded = discoverCollection.loaded_tracks || discoverItems.length;
         const batchSize = discoverCollection.batch_size || 25;
         const totalTxt = discoverCollection.total_tracks > loaded
-            ? `доступно ${loaded} из ${discoverCollection.total_tracks}`
-            : `${loaded} треков`;
-        const cachedTxt = discoverCollection.cached_count > 0 ? ` · ${discoverCollection.cached_count} в кэше` : '';
+            ? `${loaded} of ${discoverCollection.total_tracks} available`
+            : `${loaded} ${loaded === 1 ? 'track' : 'tracks'}`;
+        const cachedTxt = discoverCollection.cached_count > 0 ? ` · ${discoverCollection.cached_count} cached` : '';
         const embedTxt = discoverCollection.source === 'embed' && discoverCollection.total_tracks >= 100
-            ? ' · макс. 100 (Embed)'
+            ? ' · max 100 (Embed)'
             : '';
 
         const hasExistingPl = Boolean(discoverCollection.existing_playlist_id);
@@ -358,33 +358,33 @@ function renderDiscoverResults() {
         let primaryMode = 'new_playlist';
         let primaryPlId = '';
         let primaryLabel = loaded > batchSize
-            ? `В новый плейлист (+${batchSize} из ${loaded})`
-            : 'В новый плейлист';
+            ? `New playlist (+${batchSize} of ${loaded})`
+            : 'New playlist';
         let primaryDisabled = false;
 
         if (hasExistingPl) {
             primaryMode = 'existing_playlist';
             primaryPlId = String(discoverCollection.existing_playlist_id);
             if (existingMissing <= 0) {
-                primaryLabel = 'Все треки уже в плейлисте';
+                primaryLabel = 'All tracks already in playlist';
                 primaryDisabled = true;
             } else {
                 const take = Math.min(batchSize, existingMissing);
                 primaryLabel = existingMissing > batchSize
-                    ? `Докачать +${take} из ${existingMissing}`
-                    : `Докачать +${take} в плейлист`;
+                    ? `Download +${take} of ${existingMissing}`
+                    : `Download +${take} to playlist`;
             }
         }
 
-        let allLabel = 'Только во «Все»';
+        let allLabel = 'Add to "All" only';
         let allDisabled = false;
         if (missingAll <= 0) {
-            allLabel = 'Все уже во «Все»';
+            allLabel = 'Already in "All"';
             allDisabled = true;
         } else if (missingAll > batchSize) {
-            allLabel = `Во «Все» (+${batchSize} из ${missingAll})`;
+            allLabel = `To "All" (+${batchSize} of ${missingAll})`;
         } else if (missingAll < loaded) {
-            allLabel = `Докачать во «Все» (+${missingAll})`;
+            allLabel = `Download to "All" (+${missingAll})`;
         }
 
         colCard.innerHTML = `
@@ -392,7 +392,7 @@ function renderDiscoverResults() {
                 ${discoverCollection.cover_url ? `<img class="discover-col-cover" src="${escapeHtml(discoverCollection.cover_url)}" alt="">` : ''}
                 <div class="discover-col-meta">
                     <div class="discover-col-kicker">${kindLabel} Spotify</div>
-                    <div class="discover-col-title">${escapeHtml(discoverCollection.title || 'Плейлист')}</div>
+                    <div class="discover-col-title">${escapeHtml(discoverCollection.title || 'Playlist')}</div>
                     <div class="discover-col-sub">${escapeHtml(totalTxt)}${escapeHtml(cachedTxt)}${escapeHtml(embedTxt)}</div>
                 </div>
             </div>
@@ -425,9 +425,9 @@ function renderDiscoverResults() {
         const info = document.createElement('div');
         info.className = 'discover-info';
         const durPart = item.duration ? ` · ${item.duration}` : '';
-        const cacheTag = item.cached ? ' · кэш' : '';
+        const cacheTag = item.cached ? ' · cached' : '';
         info.innerHTML = `
-            <div class="discover-title">${escapeHtml(item.title || 'Без названия')}</div>
+            <div class="discover-title">${escapeHtml(item.title || 'Untitled')}</div>
             <div class="discover-sub">${escapeHtml(item.performer || 'Spotify')}${escapeHtml(durPart)}${cacheTag}</div>
         `;
 
@@ -484,7 +484,7 @@ function scheduleDiscoverStatusPoll() {
                 const data = await res.json();
                 const prev = discoverJobStates.get(url) || {};
                 if (data.status === 'done') {
-                    const entry = { ...prev, jobId, status: 'done', stage: 'done', pct: 100, text: 'Готово', fileId: data.file_id };
+                    const entry = { ...prev, jobId, status: 'done', stage: 'done', pct: 100, text: 'Done', fileId: data.file_id };
                     discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
                     renderDownloadBanner(entry);
@@ -492,7 +492,7 @@ function scheduleDiscoverStatusPoll() {
                         refreshPlaylistSilently(data.file_id || null, true);
                     }
                 } else if (data.status === 'error') {
-                    const entry = { ...prev, jobId, status: 'error', stage: 'error', text: data.error || 'Ошибка' };
+                    const entry = { ...prev, jobId, status: 'error', stage: 'error', text: data.error || 'Error' };
                     discoverJobStates.set(url, entry);
                     updateDiscoverCardByUrl(url);
                     renderDownloadBanner(entry);
@@ -534,7 +534,7 @@ async function handleDiscoverAction(item) {
         jobId: null,
         status: 'running',
         stage: 'queued',
-        text: item.cached ? 'Добавляю...' : 'В очереди...',
+        text: item.cached ? 'Adding...' : 'Queued...',
         title: item.title,
         performer: item.performer,
     });
@@ -563,7 +563,7 @@ async function handleDiscoverAction(item) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            const entry = { jobId: null, status: 'error', stage: 'error', text: data.error || 'Ошибка', title: item.title, performer: item.performer };
+            const entry = { jobId: null, status: 'error', stage: 'error', text: data.error || 'Error', title: item.title, performer: item.performer };
             discoverJobStates.set(item.url, entry);
             updateDiscoverCardByUrl(item.url);
             renderDownloadBanner(entry);
@@ -572,7 +572,7 @@ async function handleDiscoverAction(item) {
         if (data.status === 'done') {
             item.in_playlist = true;
             item.file_id = data.file_id;
-            const entry = { jobId: null, status: 'done', stage: 'done', text: 'Готово', fileId: data.file_id, title: item.title, performer: item.performer };
+            const entry = { jobId: null, status: 'done', stage: 'done', text: 'Done', fileId: data.file_id, title: item.title, performer: item.performer };
             discoverJobStates.set(item.url, entry);
             updateDiscoverCardByUrl(item.url);
             renderDownloadBanner(entry);
@@ -581,13 +581,13 @@ async function handleDiscoverAction(item) {
                 refreshPlaylistSilently(data.file_id || null, true);
             }
         } else if (data.job_id) {
-            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', stage: 'queued', text: 'В очереди...', title: item.title, performer: item.performer });
+            discoverJobStates.set(item.url, { jobId: data.job_id, status: 'queued', stage: 'queued', text: 'Queued...', title: item.title, performer: item.performer });
             updateDiscoverCardByUrl(item.url);
             renderDownloadBanner();
             scheduleDiscoverStatusPoll();
         }
     } catch (e) {
-        const entry = { jobId: null, status: 'error', stage: 'error', text: 'Ошибка сети', title: item.title, performer: item.performer };
+        const entry = { jobId: null, status: 'error', stage: 'error', text: 'Network error', title: item.title, performer: item.performer };
         discoverJobStates.set(item.url, entry);
         updateDiscoverCardByUrl(item.url);
         renderDownloadBanner(entry);
@@ -605,7 +605,7 @@ async function runDiscoverSearch(rawQuery) {
 
     const seq = ++discoverSearchSeq;
     if (discoverResults) {
-        discoverResults.innerHTML = '<div class="discover-empty">Поиск...</div>';
+        discoverResults.innerHTML = '<div class="discover-empty">Searching...</div>';
     }
 
     try {
@@ -615,7 +615,7 @@ async function runDiscoverSearch(rawQuery) {
         });
         if (seq !== discoverSearchSeq) return;
         if (!res.ok) {
-            discoverResults.innerHTML = '<div class="discover-empty">Не удалось выполнить поиск. Попробуй ещё раз.</div>';
+            discoverResults.innerHTML = '<div class="discover-empty">Search failed. Please try again.</div>';
             return;
         }
         const data = await res.json();
@@ -630,7 +630,7 @@ async function runDiscoverSearch(rawQuery) {
         discoverItems = Array.isArray(data.results) ? data.results : [];
         for (const item of discoverItems) {
             if (item.active_job_id && !discoverJobStates.has(item.url)) {
-                discoverJobStates.set(item.url, { jobId: item.active_job_id, status: 'running', text: '⬇️ Качаю...' });
+                discoverJobStates.set(item.url, { jobId: item.active_job_id, status: 'running', text: '⬇️ Downloading...' });
                 scheduleDiscoverStatusPoll();
             }
         }
@@ -638,7 +638,7 @@ async function runDiscoverSearch(rawQuery) {
     } catch (e) {
         if (seq !== discoverSearchSeq) return;
         if (discoverResults) {
-            discoverResults.innerHTML = '<div class="discover-empty">Нет соединения с сервером.</div>';
+            discoverResults.innerHTML = '<div class="discover-empty">Cannot connect to server.</div>';
         }
     }
 }
@@ -688,7 +688,7 @@ window.addEventListener('sb:user_event', (ev) => {
             jobId: payload.job_id || prev.jobId || null,
             status: 'running',
             stage: payload.stage || prev.stage || 'downloading',
-            text: payload.text || '⬇️ Качаю...',
+            text: payload.text || '⬇️ Downloading...',
         });
         updateDiscoverCardByUrl(url);
         renderDownloadBanner();
@@ -698,7 +698,7 @@ window.addEventListener('sb:user_event', (ev) => {
             jobId: payload.job_id || prev.jobId || null,
             status: 'done',
             stage: 'done',
-            text: 'Готово',
+            text: 'Done',
             fileId: payload.file_id || null,
             title: payload.title || prev.title,
             performer: payload.performer || prev.performer,
@@ -718,7 +718,7 @@ window.addEventListener('sb:user_event', (ev) => {
             jobId: payload.job_id || prev.jobId || null,
             status: 'error',
             stage: 'error',
-            text: payload.error || 'Ошибка',
+            text: payload.error || 'Error',
         };
         discoverJobStates.set(url, entry);
         updateDiscoverCardByUrl(url);

@@ -117,7 +117,7 @@ function renderPlaylistTabs() {
     allBtn.type = 'button';
     allBtn.className = `pl-tab ${activePlaylistId === 'all' ? 'active' : ''}`;
     allBtn.dataset.plId = 'all';
-    allBtn.innerHTML = `Все <span class="pl-tab-count">${allTabCount}</span>`;
+    allBtn.innerHTML = `All <span class="pl-tab-count">${allTabCount}</span>`;
     allBtn.addEventListener('click', () => selectPlaylistTab('all'));
     playlistTabs.appendChild(allBtn);
 
@@ -146,7 +146,7 @@ function renderPlaylistTabs() {
     addBtn.type = 'button';
     addBtn.className = 'pl-tab add-tab';
     addBtn.textContent = '＋';
-    addBtn.setAttribute('aria-label', 'Создать плейлист');
+    addBtn.setAttribute('aria-label', 'Create playlist');
     addBtn.addEventListener('click', () => openPlaylistModal(null));
     playlistTabs.appendChild(addBtn);
 
@@ -594,8 +594,8 @@ function selectPlaylistTab(plId, animate = false) {
 function openPlaylistModal(pl = null) {
     editingPlaylistId = pl ? pl.id : null;
     selectedModalEmoji = pl ? (pl.emoji || '🎧') : '🎧';
-    plModalTitle.textContent = pl ? 'Изменить плейлист' : 'Новый плейлист';
-    plModalSaveBtn.textContent = pl ? 'Сохранить' : 'Создать';
+    plModalTitle.textContent = pl ? 'Edit playlist' : 'New playlist';
+    plModalSaveBtn.textContent = pl ? 'Save' : 'Create';
     plNameInput.value = pl ? pl.name : '';
 
     plEmojiPicker.querySelectorAll('.emoji-btn').forEach((btn) => {
@@ -724,10 +724,10 @@ plDeleteBtn.addEventListener('click', async () => {
         } catch (e) {}
     };
     if (tg.showConfirm) {
-        tg.showConfirm(`Удалить плейлист «${pl.name}»? Треки останутся в «Все».`, (ok) => {
+        tg.showConfirm(`Delete playlist "${pl.name}"? Tracks will remain in "All".`, (ok) => {
             if (ok) doDelete();
         });
-    } else if (confirm(`Удалить плейлист «${pl.name}»?`)) {
+    } else if (confirm(`Delete playlist "${pl.name}"?`)) {
         doDelete();
     }
 });
@@ -740,7 +740,7 @@ function renderPickerTracks() {
     );
 
     if (list.length === 0) {
-        addTracksList.innerHTML = `<div class="empty-state" style="padding:24px 12px;">Треки не найдены</div>`;
+        addTracksList.innerHTML = `<div class="empty-state" style="padding:24px 12px;">No tracks found</div>`;
         return;
     }
 
@@ -803,7 +803,7 @@ function renderTrackPlaylistsModalList() {
     if (!fileId) return;
 
     if (userPlaylists.length === 0) {
-        trackPlaylistsList.innerHTML = `<div class="empty-state" style="padding:20px 10px;">У вас пока нет плейлистов — создайте первый ниже</div>`;
+        trackPlaylistsList.innerHTML = `<div class="empty-state" style="padding:20px 10px;">No playlists yet — create your first one below</div>`;
         return;
     }
 
@@ -816,7 +816,7 @@ function renderTrackPlaylistsModalList() {
             <div class="picker-check">✓</div>
             <div class="picker-info">
                 <div class="picker-title">${escapeHtml(pl.emoji || '🎧')} ${escapeHtml(pl.name)}</div>
-                <div class="picker-artist">${pl.track_ids.length} треков</div>
+                <div class="picker-artist">${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'track' : 'tracks'}</div>
             </div>
         `;
         row.addEventListener('click', async () => {
@@ -825,7 +825,7 @@ function renderTrackPlaylistsModalList() {
             if (currentlyIn) {
                 pl.track_ids = pl.track_ids.filter(id => id !== fileId);
                 row.classList.remove('selected');
-                row.querySelector('.picker-artist').textContent = `${pl.track_ids.length} треков`;
+                row.querySelector('.picker-artist').textContent = `${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'track' : 'tracks'}`;
                 renderPlaylistTabs();
                 if (activePlaylistId === pl.id) applySearchFilter();
                 fetch(`/api/playlists/${pl.id}/tracks?file_id=${encodeURIComponent(fileId)}`, {
@@ -835,7 +835,7 @@ function renderTrackPlaylistsModalList() {
             } else {
                 pl.track_ids = [fileId, ...pl.track_ids];
                 row.classList.add('selected');
-                row.querySelector('.picker-artist').textContent = `${pl.track_ids.length} треков`;
+                row.querySelector('.picker-artist').textContent = `${pl.track_ids.length} ${pl.track_ids.length === 1 ? 'track' : 'tracks'}`;
                 renderPlaylistTabs();
                 if (activePlaylistId === pl.id) applySearchFilter();
                 fetch(`/api/playlists/${pl.id}/tracks`, {
@@ -893,7 +893,7 @@ function openTrackActions(fileId) {
     trackActionsTargetFileId = fileId;
     trackActionsTitle.textContent = track.title || track.name;
     trackActionsSubtitle.textContent = track.performer || 'Spotify';
-    trackActDeleteLabel.textContent = activePlaylistId === 'all' ? 'Удалить трек' : 'Убрать из плейлиста';
+    trackActDeleteLabel.textContent = activePlaylistId === 'all' ? 'Delete track' : 'Remove from playlist';
     if (typeof updateTrackOfflineActionLabel === 'function') {
         updateTrackOfflineActionLabel(fileId);
     }
@@ -1015,7 +1015,7 @@ async function loadPlaylist() {
         clearTimeout(skeletonTimer);
 
         if (resTracks.status === 401) {
-            trackListEl.innerHTML = `<div class="empty-state">Откройте плейлист в Telegram-боте или получите ссылку для входа командой <b>/app</b>.</div>`;
+            trackListEl.innerHTML = `<div class="empty-state">Open your playlist in the Telegram bot or get a login link with <b>/app</b>.</div>`;
             return;
         }
         if (!resTracks.ok) {
@@ -1045,7 +1045,7 @@ async function loadPlaylist() {
         if (renderedFromSnapshot) {
             setOfflineMode(true);
         } else {
-            trackListEl.innerHTML = `<div class="empty-state">Нет подключения к интернету и нет сохранённых оффлайн-треков</div>`;
+            trackListEl.innerHTML = `<div class="empty-state">No internet connection and no saved offline tracks</div>`;
         }
     }
 }
@@ -1143,14 +1143,14 @@ function renderTracks(options = {}) {
         if (activePl && !searchInput.value.trim()) {
             trackListEl.innerHTML = `
                 <div class="empty-state">
-                    <div>В плейлисте «${escapeHtml(activePl.name)}» пока пусто</div>
-                    <button id="emptyAddTracksBtn" class="empty-cta-btn" type="button">Добавить треки</button>
+                    <div>Playlist "${escapeHtml(activePl.name)}" is empty</div>
+                    <button id="emptyAddTracksBtn" class="empty-cta-btn" type="button">Add tracks</button>
                 </div>
             `;
             const emptyBtn = document.getElementById('emptyAddTracksBtn');
             if (emptyBtn) emptyBtn.addEventListener('click', openAddTracksModal);
         } else {
-            trackListEl.innerHTML = `<div class="empty-state">Плейлист пуст</div>`;
+            trackListEl.innerHTML = `<div class="empty-state">Playlist is empty</div>`;
         }
         return;
     }
@@ -1158,7 +1158,7 @@ function renderTracks(options = {}) {
     trackListEl.innerHTML = '';
     const isPaused = audio.paused;
     const canReorderTracks = Boolean(userSettings.dragReorder) && Boolean(activePl) && !searchInput.value.trim() && (userSettings.sortOrder === 'newest' || !userSettings.sortOrder);
-    const deleteSwipeLabel = activePl ? 'Убрать' : 'Удалить';
+    const deleteSwipeLabel = activePl ? 'Remove' : 'Delete';
 
     filteredTracks.forEach((track, idx) => {
         const isCurrent = currentFileId !== null && currentFileId === track.file_id;
@@ -1179,18 +1179,18 @@ function renderTracks(options = {}) {
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';
         const dragHandleHtml = canReorderTracks
-            ? `<div class="drag-handle" aria-label="Перетащить"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>`
+            ? `<div class="drag-handle" aria-label="Drag to reorder"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>`
             : '';
 
         const isSavedOffline = offlineAudioIds.has(track.file_id);
         const offlineBadgeHtml = isSavedOffline
-            ? `<span class="offline-badge" aria-label="Доступен оффлайн">↓</span>`
+            ? `<span class="offline-badge" aria-label="Available offline">↓</span>`
             : '';
         const unavailableClass = (isOfflineMode && !isSavedOffline) ? 'offline-unavailable' : '';
 
         wrap.innerHTML = `
             <div class="swipe-bg" aria-hidden="true">
-                <div class="swipe-action swipe-action-left">В плейлист</div>
+                <div class="swipe-action swipe-action-left">To playlist</div>
                 <div class="swipe-action swipe-action-right">${deleteSwipeLabel}</div>
             </div>
             <div class="track-item ${isCurrent ? 'active' : ''} ${unavailableClass}" data-file-id="${escapeHtml(track.file_id)}">
@@ -1206,7 +1206,7 @@ function renderTracks(options = {}) {
                     <div class="track-artist">${escapeHtml(track.performer || 'Spotify')}</div>
                 </div>
                 <div class="track-actions">
-                    <button class="icon-btn" aria-label="Отправить в чат" data-action="send">
+                    <button class="icon-btn" aria-label="Send to chat" data-action="send">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                     </button>
                     <button class="icon-btn delete" aria-label="${deleteSwipeLabel}" data-action="delete">

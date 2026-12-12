@@ -25,15 +25,15 @@ function setOfflineMode(flag) {
     if (offlineBannerText) {
         const count = offlineAudioIds.size;
         offlineBannerText.textContent = count > 0
-            ? `Оффлайн-режим · доступно треков: ${count}`
-            : 'Оффлайн-режим · нет скачанных треков';
+            ? `Offline mode · ${count} ${count === 1 ? 'track' : 'tracks'} available`
+            : 'Offline mode · no saved tracks';
     }
 }
 
 function updateOfflineCacheInfoUI() {
     if (offlineCacheInfo) {
         const mb = (offlineTotalBytes / (1024 * 1024)).toFixed(1);
-        offlineCacheInfo.textContent = `${offlineAudioIds.size} треков · ${mb} МБ`;
+        offlineCacheInfo.textContent = `${offlineAudioIds.size} ${offlineAudioIds.size === 1 ? 'track' : 'tracks'} · ${mb} MB`;
     }
     if (isOfflineMode) setOfflineMode(true);
 }
@@ -216,7 +216,7 @@ async function clearAllOfflineAudio() {
 function updateTrackOfflineActionLabel(fileId) {
     if (!trackActOfflineLabel) return;
     const saved = offlineAudioIds.has(fileId);
-    trackActOfflineLabel.textContent = saved ? 'Удалить из оффлайна' : 'Сохранить оффлайн';
+    trackActOfflineLabel.textContent = saved ? 'Remove from offline' : 'Save offline';
 }
 
 if (trackActOfflineBtn) {
@@ -253,7 +253,7 @@ if (plOfflineDownloadBtn) {
         try {
             for (const t of tracks) {
                 if (plOfflineDownloadLabel) {
-                    plOfflineDownloadLabel.textContent = `Скачивание ${done + 1} / ${tracks.length}...`;
+                    plOfflineDownloadLabel.textContent = `Saving ${done + 1} / ${tracks.length}...`;
                 }
                 try { await saveTrackOffline(t); } catch (e) {}
                 done++;
@@ -262,7 +262,7 @@ if (plOfflineDownloadBtn) {
         } finally {
             isDownloadingOfflineBatch = false;
             plOfflineDownloadBtn.disabled = false;
-            if (plOfflineDownloadLabel) plOfflineDownloadLabel.textContent = 'Скачать плейлист оффлайн';
+            if (plOfflineDownloadLabel) plOfflineDownloadLabel.textContent = 'Save playlist offline';
             closePlaylistActions();
         }
     });
@@ -278,7 +278,7 @@ if (clearOfflineCacheBtn) {
 window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPwaPrompt = e;
-    if (pwaInstallBtn) pwaInstallBtn.textContent = 'Установить';
+    if (pwaInstallBtn) pwaInstallBtn.textContent = 'Install';
 });
 
 if (pwaInstallBtn) {
@@ -308,7 +308,7 @@ if (pwaInstallBtn) {
                         window.open(data.url, '_blank');
                     }
                     try { await navigator.clipboard.writeText(data.url); } catch (e) {}
-                    pwaInstallBtn.textContent = 'Открыто!';
+                    pwaInstallBtn.textContent = 'Opened!';
                     setTimeout(() => { pwaInstallBtn.textContent = oldText; }, 1800);
                     return;
                 }

@@ -132,7 +132,7 @@ function getRoomMembersList() {
         if (meta) {
             members.push({
                 user_id: meta.user_id ?? Number(key),
-                name: meta.name || 'Слушатель',
+                name: meta.name || 'Listener',
                 username: meta.username || '',
             });
         }
@@ -150,21 +150,21 @@ function renderRoomUI() {
         const members = getRoomMembersList();
         const count = Math.max(1, members.length);
         const roleText = roomState.hostId === roomState.myUserId
-            ? 'Вы хост'
-            : (roomState.controlMode === 'all' ? 'Общее управление' : 'Режим слушателя');
+            ? 'You are host'
+            : (roomState.controlMode === 'all' ? 'Shared control' : 'Listener mode');
         if (roomBannerTitle) {
-            roomBannerTitle.textContent = `В эфире · ${count} онлайн`;
+            roomBannerTitle.textContent = `Live · ${count} online`;
         }
         if (fpRoomBadge) {
             fpRoomBadge.style.display = 'inline-flex';
         }
         if (fpRoomBadgeText) {
-            fpRoomBadgeText.textContent = `В эфире · ${count} онлайн`;
+            fpRoomBadgeText.textContent = `Live · ${count} online`;
         }
         if (roomBannerMeta) {
             roomBannerMeta.textContent = roomState.track
                 ? `${roomState.track.title} · ${roleText}`
-                : `Комната ${roomState.roomId} · ${roleText}`;
+                : `Room ${roomState.roomId} · ${roleText}`;
         }
         if (roomUnlockAudioBtn) {
             roomUnlockAudioBtn.style.display = roomState.autoplayBlocked ? 'inline-flex' : 'none';
@@ -185,8 +185,8 @@ function renderRoomUI() {
             roomMembersList.innerHTML = members.map(m => {
                 const isHost = m.user_id === roomState.hostId;
                 const isMe = m.user_id === roomState.myUserId;
-                const badge = isHost ? 'Хост' : (isMe ? 'Вы' : 'Слушает');
-                return `<div class="room-member-item"><span>${escapeHtml(m.name)}${isMe && isHost ? ' (вы)' : ''}</span><span class="room-member-role">${badge}</span></div>`;
+                const badge = isHost ? 'Host' : (isMe ? 'You' : 'Listening');
+                return `<div class="room-member-item"><span>${escapeHtml(m.name)}${isMe && isHost ? ' (you)' : ''}</span><span class="room-member-role">${badge}</span></div>`;
             }).join('');
         }
     } else {
@@ -249,8 +249,8 @@ function stopRoomDriftLoop() {
 function playExternalTrackForRoom(track, shouldPlay, startPosSec) {
     currentFileId = track.file_id;
     const switchSeq = ++audioSwitchSeq;
-    const titleText = track.title || 'Без названия';
-    const artistText = track.performer || 'Комната';
+    const titleText = track.title || 'Untitled';
+    const artistText = track.performer || 'Room';
 
     playerBar.classList.add('visible');
     document.body.classList.add('has-player');
@@ -520,7 +520,7 @@ async function ensureRealtimeSocket() {
             ws.onerror = () => {
                 if (roomWs !== ws) return;
                 if (roomTargetCode && (!roomReconnectAttempts || roomReconnectAttempts === 0)) {
-                    showRoomError('Сервис комнат сейчас недоступен.');
+                    showRoomError('Rooms service is currently unavailable.');
                 }
             };
 
@@ -540,7 +540,7 @@ async function ensureRealtimeSocket() {
                 if (roomState.connected || (roomTargetCode && !roomManualLeave)) {
                     roomState.connected = false;
                     if (roomBannerMeta && roomTargetCode && !roomManualLeave) {
-                        roomBannerMeta.textContent = 'Переподключение к комнате...';
+                        roomBannerMeta.textContent = 'Reconnecting to room...';
                     }
                     renderRoomUI();
                 }
@@ -607,7 +607,7 @@ async function joinRoomChannel(code) {
         }
         renderRoomUI();
     } catch (err) {
-        showRoomError('Не удалось войти в комнату.');
+        showRoomError('Failed to join room.');
         leaveRoom(true);
     }
 }
@@ -615,7 +615,7 @@ async function joinRoomChannel(code) {
 async function joinRoom(rawCode, isReconnect = false) {
     const code = String(rawCode || '').trim().replace(/^room_/, '');
     if (!/^[a-zA-Z0-9_-]{4,24}$/.test(code)) {
-        showRoomError('Код комнаты должен содержать 4–24 латинских символа или цифры.');
+        showRoomError('Room code must be 4–24 letters or digits.');
         return;
     }
     showRoomError('');
@@ -631,12 +631,12 @@ async function joinRoom(rawCode, isReconnect = false) {
     try {
         const ws = await ensureRealtimeSocket();
         if (!ws || ws.readyState !== WebSocket.OPEN) {
-            showRoomError('Сервис комнат сейчас недоступен.');
+            showRoomError('Rooms service is currently unavailable.');
             return;
         }
         await joinRoomChannel(code);
     } catch (err) {
-        showRoomError('Сервис комнат сейчас недоступен.');
+        showRoomError('Rooms service is currently unavailable.');
     }
 }
 
@@ -645,7 +645,7 @@ function roomBroadcastTrack(track, isPlaying) {
     sendPhoenixPush(`room:${roomState.roomId}`, 'sync_track', {
         track: {
             file_id: track.file_id,
-            title: track.title || track.name || 'Без названия',
+            title: track.title || track.name || 'Untitled',
             performer: track.performer || '',
             stream_url: track.stream_url,
             cover_url: track.cover_url || '',
@@ -801,7 +801,7 @@ if (roomShareBtn) {
     roomShareBtn.addEventListener('click', () => {
         if (!roomState.roomId) return;
         const inviteUrl = getRoomInviteUrl(roomState.roomId);
-        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${encodeURIComponent('🎧 Заходи слушать музыку вместе!')}`;
+        const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${encodeURIComponent('🎧 Join my Jam Room to listen together!')}`;
         if (tg && typeof tg.openTelegramLink === 'function') {
             tg.openTelegramLink(shareUrl);
         } else {
@@ -816,7 +816,7 @@ if (roomCopyBtn) {
         try {
             await navigator.clipboard.writeText(inviteUrl);
             const oldText = roomCopyBtn.textContent;
-            roomCopyBtn.textContent = 'Скопировано!';
+            roomCopyBtn.textContent = 'Copied!';
             setTimeout(() => { roomCopyBtn.textContent = oldText; }, 1600);
         } catch (e) {}
     });

@@ -51,27 +51,27 @@ function flushListenSession(keepalive = false) {
 
 function formatListeningDuration(totalSec) {
     const mins = Math.floor(totalSec / 60);
-    if (mins < 1) return totalSec > 0 ? '< 1 мин' : '0 мин';
+    if (mins < 1) return totalSec > 0 ? '< 1 min' : '0 min';
     const hours = Math.floor(mins / 60);
     const remMins = mins % 60;
-    if (hours === 0) return `${mins} мин`;
-    return remMins > 0 ? `${hours} ч ${remMins} мин` : `${hours} ч`;
+    if (hours === 0) return `${mins} min`;
+    return remMins > 0 ? `${hours} h ${remMins} min` : `${hours} h`;
 }
 
 function renderStatsContent(data) {
     if (!data || data.total_plays === 0) {
         statsBody.innerHTML = `
             <div class="stats-empty">
-                Послушайте пару треков (от 30 секунд),<br>и здесь появится ваша персональная статистика
+                Listen to a few tracks (30+ seconds each),<br>and your personal stats will appear here
             </div>
         `;
         return;
     }
 
     const periodLabels = {
-        all: 'За всё время',
-        '30d': 'За последние 30 дней',
-        '7d': 'За последние 7 дней',
+        all: 'All time',
+        '30d': 'Last 30 days',
+        '7d': 'Last 7 days',
     };
 
     const maxArtistPlays = data.top_artists.length > 0 ? Math.max(1, data.top_artists[0].plays) : 1;
@@ -79,7 +79,7 @@ function renderStatsContent(data) {
     const artistsHtml = data.top_artists.length > 0
         ? `
             <div class="stats-card">
-                <div class="stats-card-title">Любимые исполнители</div>
+                <div class="stats-card-title">Top Artists</div>
                 <div class="stats-artist-list">
                     ${data.top_artists.map((a, i) => {
                         const pct = Math.max(12, Math.round((a.plays / maxArtistPlays) * 100));
@@ -87,7 +87,7 @@ function renderStatsContent(data) {
                             <div class="stats-artist-row">
                                 <div class="stats-artist-head">
                                     <span class="stats-artist-name">${i + 1}. ${escapeHtml(a.performer)}</span>
-                                    <span class="stats-artist-count">${a.plays} просл.</span>
+                                    <span class="stats-artist-count">${a.plays} ${a.plays === 1 ? 'play' : 'plays'}</span>
                                 </div>
                                 <div class="stats-bar-track">
                                     <div class="stats-bar-fill" style="width:${pct}%"></div>
@@ -103,7 +103,7 @@ function renderStatsContent(data) {
     const tracksHtml = data.top_tracks.length > 0
         ? `
             <div class="stats-card">
-                <div class="stats-card-title">Топ треков</div>
+                <div class="stats-card-title">Top Tracks</div>
                 <div class="stats-track-list">
                     ${data.top_tracks.map((t, i) => `
                         <div class="stats-track-row ${t.in_library ? '' : 'unavailable'}" data-stats-fid="${escapeHtml(t.file_id)}" data-in-lib="${t.in_library ? '1' : '0'}">
@@ -130,8 +130,8 @@ function renderStatsContent(data) {
             <div class="stats-hero-label">${periodLabels[data.period] || periodLabels.all}</div>
             <div class="stats-hero-value">${formatListeningDuration(data.total_seconds)}</div>
             <div class="stats-hero-pills">
-                <span class="stats-pill">${data.total_plays} прослушиваний</span>
-                <span class="stats-pill">${data.unique_tracks} уникальных</span>
+                <span class="stats-pill">${data.total_plays} ${data.total_plays === 1 ? 'play' : 'plays'}</span>
+                <span class="stats-pill">${data.unique_tracks} unique</span>
             </div>
         </div>
         ${artistsHtml}
@@ -186,7 +186,7 @@ async function loadAndRenderStats(period = statsPeriod, forceRefresh = false) {
             if (seq === statsFetchSeq) statsBody.classList.add('loading');
         }, 180);
     } else {
-        statsBody.innerHTML = `<div class="stats-empty">Загрузка статистики...</div>`;
+        statsBody.innerHTML = `<div class="stats-empty">Loading stats...</div>`;
     }
 
     try {
@@ -201,7 +201,7 @@ async function loadAndRenderStats(period = statsPeriod, forceRefresh = false) {
         if (seq === statsFetchSeq) {
             statsBody.classList.remove('loading');
             if (!hasContent) {
-                statsBody.innerHTML = `<div class="stats-empty">Не удалось загрузить статистику</div>`;
+                statsBody.innerHTML = `<div class="stats-empty">Failed to load stats</div>`;
             }
         }
     }

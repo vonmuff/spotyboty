@@ -136,14 +136,15 @@ async def _run_discover_download_job(
 
     loop = asyncio.get_running_loop()
     try:
-        emit_progress("queued", "⏳ В очереди...")
+        emit_progress("queued", "⏳ Queued...")
         async with DOWNLOAD_SEMAPHORE:
             with tempfile.TemporaryDirectory() as temp_dir:
                 def _stage_cb(stage_text: str):
-                    st = "downloading" if "Скачиваю" in stage_text else "searching"
-                    loop.call_soon_threadsafe(emit_progress, st, stage_text)
+                    st = "downloading" if ("Скачиваю" in stage_text or "Downloading" in stage_text) else "searching"
+                    label = "⬇️ Downloading..." if st == "downloading" else "🔎 Searching..."
+                    loop.call_soon_threadsafe(emit_progress, st, label)
 
-                emit_progress("searching", "🔎 Ищу трек...")
+                emit_progress("searching", "🔎 Searching...")
                 if source == "spotify" and (not cover_url or not isrc):
                     try:
                         sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
@@ -188,9 +189,9 @@ async def _run_discover_download_job(
                 )
 
                 if not audio_path or not os.path.isfile(audio_path):
-                    raise RuntimeError("Не удалось скачать аудио")
+                    raise RuntimeError("Failed to download audio")
 
-                emit_progress("uploading", "📤 Сохраняю в медиатеку...")
+                emit_progress("uploading", "📤 Saving to library...")
                 lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, audio_path))
 
                 thumb_data = thumb_bytes or cover_bytes
@@ -246,7 +247,7 @@ async def _run_discover_download_job(
                     job_id,
                     status="done",
                     stage="done",
-                    text="Готово",
+                    text="Done",
                     file_id=file_id,
                     title=saved_title,
                     performer=saved_perf,
@@ -261,12 +262,12 @@ async def _run_discover_download_job(
                 notify_user_playlist_updated(user_id, action="added", file_id=file_id)
 
     except asyncio.TimeoutError:
-        err_msg = "Превышено время ожидания загрузки"
+        err_msg = "Download timed out"
         _set_job_state(job_id, status="error", stage="error", error=err_msg)
         notify_user_event(user_id, "download_error", {"job_id": job_id, "url": url, "error": err_msg})
     except Exception as e:
         logger.warning("WebApp discover download failed (%s - %s): %s", performer, title, e)
-        err_msg = "Не удалось скачать трек"
+        err_msg = "Failed to download track"
         _set_job_state(job_id, status="error", stage="error", error=err_msg)
         notify_user_event(user_id, "download_error", {"job_id": job_id, "url": url, "error": err_msg})
     finally:
@@ -283,7 +284,7 @@ def _search_ytmusic_songs_sync(query: str, limit: int = 10) -> list[dict]:
         vid = item.get("videoId")
         if not vid:
             continue
-        title = (item.get("title") or "Без названия").strip()
+        title = (item.get("title") or "Untitled").strip()
         artists = ", ".join(a.get("name", "").strip() for a in (item.get("artists") or []) if a.get("name"))
         dur_sec = int(item.get("duration_seconds") or _parse_ytm_duration(item.get("duration")) or 0)
         thumbs = item.get("thumbnails") or []
@@ -352,7 +353,7 @@ async def discover_search(request: web.Request):
         raw_items = col.get("tracks") or []
         collection_meta = {
             "type": col.get("type", sp_parsed[0]),
-            "title": col.get("title", "Плейлист"),
+            "title": col.get("title", "Playlist"),
             "cover_url": col.get("cover_url", ""),
             "total_tracks": col.get("total_tracks", len(raw_items)),
             "loaded_tracks": len(raw_items),
@@ -419,7 +420,7 @@ async def discover_search(request: web.Request):
             user_all_file_ids = {row[0] for row in pl_rows if row[1]}
 
         if collection_meta is not None:
-            cand_name = (collection_meta["title"][:MAX_PLAYLIST_NAME_LEN]).strip() or "Плейлист Spotify"
+            cand_name = (collection_meta["title"][:MAX_PLAYLIST_NAME_LEN]).strip() or "Spotify Playlist"
             async with conn.execute(
                 """
                 SELECT id, name FROM user_playlists
@@ -457,7 +458,7 @@ async def discover_search(request: web.Request):
         if not results:
             return web.json_response({
                 "results": [],
-                "error": "Не удалось получить доступные треки из этого плейлиста (возможно, он приватный, пустой или треки ограничены).",
+                "error": "Could not load tracks from this playlist (it may be private, empty, or restricted).",
             })
         collection_meta["cached_count"] = sum(1 for r in results if r["cached"])
         collection_meta["in_playlist_count"] = sum(1 for r in results if r["in_playlist"])
@@ -502,7 +503,7 @@ async def discover_download(request: web.Request):
         return web.json_response({"error": "Missing track url or title"}, status=400)
 
     if find_blacklisted_artist(performer):
-        return web.json_response({"error": "Исполнитель находится в чёрном списке"}, status=403)
+        return web.json_response({"error": "Artist is blacklisted"}, status=403)
 
     await log_request(
         user_id=user_id,
@@ -533,7 +534,7 @@ async def discover_download(request: web.Request):
 
     job_id = secrets.token_hex(6)
     _active_user_urls[(user_id, url)] = job_id
-    _set_job_state(job_id, user_id=user_id, url=url, status="queued", stage="queued", text="⏳ В очереди...")
+    _set_job_state(job_id, user_id=user_id, url=url, status="queued", stage="queued", text="⏳ Queued...")
 
     asyncio.create_task(
         _run_discover_download_job(
@@ -753,10 +754,10 @@ async def discover_import_collection(request: web.Request):
         return web.json_response({"error": "Invalid JSON"}, status=400)
 
     mode = str(body.get("mode") or "all").strip().lower()
-    raw_title = str(body.get("title") or "Плейлист Spotify").strip()
+    raw_title = str(body.get("title") or "Spotify Playlist").strip()
     tracks = body.get("tracks")
     if not isinstance(tracks, list) or len(tracks) == 0:
-        return web.json_response({"error": "Список треков пуст"}, status=400)
+        return web.json_response({"error": "Track list is empty"}, status=400)
 
     tracks = tracks[:MAX_COLLECTION_TRACKS]
     playlist_id: Optional[int] = None
@@ -769,14 +770,14 @@ async def discover_import_collection(request: web.Request):
 
     if mode == "existing_playlist":
         if requested_pl_id is None:
-            return web.json_response({"error": "Не указан плейлист для докачки"}, status=400)
+            return web.json_response({"error": "Target playlist not specified"}, status=400)
         async with aiosqlite.connect(DB_PATH) as conn:
             async with conn.execute(
                 "SELECT id FROM user_playlists WHERE id = ? AND user_id = ?",
                 (requested_pl_id, user_id),
             ) as cur:
                 if not await cur.fetchone():
-                    return web.json_response({"error": "Плейлист не найден"}, status=404)
+                    return web.json_response({"error": "Playlist not found"}, status=404)
         playlist_id = requested_pl_id
 
     # Отфильтровываем треки, которые уже добавлены в целевое место, и берём порцию COLLECTION_BATCH_SIZE
@@ -814,7 +815,7 @@ async def discover_import_collection(request: web.Request):
 
     if not missing_tracks:
         return web.json_response(
-            {"error": "Все доступные треки из этой коллекции уже добавлены"},
+            {"error": "All available tracks from this collection are already added"},
             status=400,
         )
 
@@ -822,7 +823,7 @@ async def discover_import_collection(request: web.Request):
     remaining = max(0, len(missing_tracks) - len(batch_tracks))
 
     if mode == "new_playlist":
-        pl_name = (raw_title[:MAX_PLAYLIST_NAME_LEN]).strip() or "Плейлист Spotify"
+        pl_name = (raw_title[:MAX_PLAYLIST_NAME_LEN]).strip() or "Spotify Playlist"
         async with aiosqlite.connect(DB_PATH) as conn:
             async with conn.execute(
                 "SELECT COUNT(*) FROM user_playlists WHERE user_id = ?",
@@ -831,7 +832,7 @@ async def discover_import_collection(request: web.Request):
                 count = (await cur.fetchone())[0]
             if count >= MAX_USER_PLAYLISTS:
                 return web.json_response(
-                    {"error": f"Достигнут лимит плейлистов ({MAX_USER_PLAYLISTS})"},
+                    {"error": f"Playlist limit reached ({MAX_USER_PLAYLISTS})"},
                     status=400,
                 )
             async with conn.execute(

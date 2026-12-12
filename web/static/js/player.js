@@ -427,7 +427,7 @@ async function sendToChat(fileId) {
             headers: authHeaders()
         });
         if (res.ok && tg.showPopup) {
-            tg.showPopup({ message: 'Трек отправлен в чат с ботом' });
+            tg.showPopup({ message: 'Track sent to bot chat' });
         }
     } catch (e) {}
 }
@@ -454,8 +454,8 @@ function flushPendingDelete(keepalive = false) {
 
 function showUndoToast(track, playlistName = null) {
     undoToastText.textContent = playlistName
-        ? `Убран из «${playlistName}»`
-        : `Удалён: ${track.title || track.name}`;
+        ? `Removed from "${playlistName}"`
+        : `Deleted: ${track.title || track.name}`;
     undoToast.classList.add('visible');
 }
 

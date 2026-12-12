@@ -469,7 +469,7 @@ async def get_playlist(request):
                 else:
                     title = raw_url.strip().title()
             else:
-                title = "Загрузка названия..."
+                title = "Loading title..."
 
         if not performer:
             performer = "Spotify"
@@ -682,7 +682,7 @@ async def create_user_playlist(request):
             count = (await cur.fetchone())[0]
         if count >= MAX_USER_PLAYLISTS:
             return web.json_response(
-                {'error': f'Максимум {MAX_USER_PLAYLISTS} плейлистов'},
+                {'error': f'Maximum {MAX_USER_PLAYLISTS} playlists'},
                 status=400,
             )
 
@@ -1083,7 +1083,7 @@ async def record_track_play(request):
         if not row:
             return web.json_response({'error': 'Not found'}, status=404)
 
-        title = row[0] or str(body.get('title', '')).strip()[:160] or 'Без названия'
+        title = row[0] or str(body.get('title', '')).strip()[:160] or 'Untitled'
         performer = row[1] or str(body.get('performer', '')).strip()[:120] or 'Spotify'
 
         await conn.execute(
@@ -1180,7 +1180,7 @@ async def get_user_stats(request):
             cover_url = f"/api/cover?{urlencode({'id': item_id, 'exp': exp, 'sig': sig})}"
         top_tracks.append({
             "file_id": fid,
-            "title": title or "Без названия",
+            "title": title or "Untitled",
             "performer": performer or "Spotify",
             "plays": int(plays),
             "seconds": int(secs),

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="SpotyBoty">
     <link rel="manifest" href="/static/manifest.json">
     <link rel="apple-touch-icon" href="/static/icon.svg">
-    <title>Мой плейлист</title>
+    <title>My Playlist</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
@@ -20,33 +20,33 @@
 
     <div id="headerEl" class="header">
         <div class="header-top">
-            <h1>Мой плейлист</h1>
+            <h1>My Playlist</h1>
             <div class="header-right">
-                <button id="discoverBtn" class="header-icon-btn discover-header-btn" type="button" aria-label="Найти и скачать музыку">
+                <button id="discoverBtn" class="header-icon-btn discover-header-btn" type="button" aria-label="Search and download music">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
                 </button>
-                <button id="searchToggleBtn" class="header-icon-btn desktop-search-btn" type="button" aria-label="Поиск">
+                <button id="searchToggleBtn" class="header-icon-btn desktop-search-btn" type="button" aria-label="Search">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
                 </button>
-                <button id="roomBtn" class="header-icon-btn room-header-btn" type="button" aria-label="Совместное прослушивание">
+                <button id="roomBtn" class="header-icon-btn room-header-btn" type="button" aria-label="Jam Room">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"/></svg>
                     <span id="roomBtnDot" class="room-live-dot"></span>
                 </button>
-                <button id="statsBtn" class="header-icon-btn" type="button" aria-label="Моя статистика">
+                <button id="statsBtn" class="header-icon-btn" type="button" aria-label="Listening stats">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/></svg>
                 </button>
-                <button id="settingsBtn" class="header-icon-btn" type="button" aria-label="Настройки">
+                <button id="settingsBtn" class="header-icon-btn" type="button" aria-label="Settings">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
                 </button>
             </div>
         </div>
         <div id="desktopSearchWrap" class="desktop-search-wrap">
-            <input type="text" id="searchInput" class="search-box" placeholder="Поиск по названию или автору...">
-            <button id="searchCloseBtn" class="search-close-btn" type="button" aria-label="Закрыть поиск">
+            <input type="text" id="searchInput" class="search-box" placeholder="Search by title or artist...">
+            <button id="searchCloseBtn" class="search-close-btn" type="button" aria-label="Close search">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
             </button>
         </div>
-        <div id="playlistTabs" class="playlist-tabs" role="tablist" aria-label="Плейлисты"></div>
+        <div id="playlistTabs" class="playlist-tabs" role="tablist" aria-label="Playlists"></div>
     </div>
 
     <div id="mobileSearchSlot" class="mobile-search-slot"></div>
@@ -55,15 +55,15 @@
         <div class="room-banner-main" id="roomBannerOpenBtn">
             <span class="room-banner-pulse"></span>
             <div class="room-banner-text">
-                <div id="roomBannerTitle" class="room-banner-title">Комната</div>
-                <div id="roomBannerMeta" class="room-banner-meta">Подключение...</div>
+                <div id="roomBannerTitle" class="room-banner-title">Room</div>
+                <div id="roomBannerMeta" class="room-banner-meta">Connecting...</div>
             </div>
         </div>
-        <button id="roomUnlockAudioBtn" class="room-unlock-btn" type="button" style="display:none;">▶ В эфир</button>
+        <button id="roomUnlockAudioBtn" class="room-unlock-btn" type="button" style="display:none;">▶ Go Live</button>
     </div>
 
     <div id="offlineBanner" class="offline-banner" role="status" aria-live="polite">
-        <span id="offlineBannerText">Оффлайн-режим</span>
+        <span id="offlineBannerText">Offline mode</span>
     </div>
 
     <div id="downloadBanner" class="download-banner" role="status" aria-live="polite">
@@ -91,33 +91,33 @@
             <div class="player-track" id="playerTrackTrigger">
                 <img id="playerCover" class="player-cover" src="" alt="" onerror="this.style.visibility='hidden'">
                 <div class="player-meta">
-                    <div id="playerTitle" class="player-title marquee"><span class="marquee-inner">Выберите трек</span></div>
+                    <div id="playerTitle" class="player-title marquee"><span class="marquee-inner">Select a track</span></div>
                     <div id="playerArtist" class="player-artist">—</div>
                 </div>
             </div>
             <div class="player-controls">
-                <button class="ctrl-btn" id="shuffleBtn" aria-label="В случайном порядке">
+                <button class="ctrl-btn" id="shuffleBtn" aria-label="Shuffle">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
                 </button>
-                <button class="ctrl-btn" id="prevBtn" aria-label="Предыдущий">
+                <button class="ctrl-btn" id="prevBtn" aria-label="Previous">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
                 </button>
-                <button class="ctrl-btn play-pause" id="playPauseBtn" aria-label="Воспроизвести / Пауза">
+                <button class="ctrl-btn play-pause" id="playPauseBtn" aria-label="Play / Pause">
                     <svg id="playIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     <svg id="pauseIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                 </button>
-                <button class="ctrl-btn" id="nextBtn" aria-label="Следующий">
+                <button class="ctrl-btn" id="nextBtn" aria-label="Next">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
                 </button>
-                <button class="ctrl-btn" id="repeatBtn" aria-label="Повтор трека">
+                <button class="ctrl-btn" id="repeatBtn" aria-label="Repeat track">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
                 </button>
                 <div class="volume-control" id="volumeControl">
-                    <button class="ctrl-btn volume-btn" id="volumeMuteBtn" aria-label="Громкость">
+                    <button class="ctrl-btn volume-btn" id="volumeMuteBtn" aria-label="Volume">
                         <svg id="volHighIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
                         <svg id="volMuteIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
                     </button>
-                    <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.01" value="1" aria-label="Громкость">
+                    <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.01" value="1" aria-label="Volume">
                 </div>
             </div>
         </div>
@@ -150,16 +150,16 @@
             <div>
                 <div class="fp-handle"></div>
                 <div class="fp-topbar">
-                    <button class="fp-collapse-btn" id="fpCollapseBtn" aria-label="Свернуть">
+                    <button class="fp-collapse-btn" id="fpCollapseBtn" aria-label="Collapse">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
                     </button>
-                    <span class="fp-header-label">Сейчас играет</span>
+                    <span class="fp-header-label">Now Playing</span>
                     <div class="fp-topbar-spacer"></div>
                 </div>
                 <div class="fp-room-badge-wrap">
                     <button id="fpRoomBadge" class="fp-room-badge" type="button" style="display:none;">
                         <span class="room-banner-pulse"></span>
-                        <span id="fpRoomBadgeText">В эфире</span>
+                        <span id="fpRoomBadgeText">Live</span>
                     </button>
                 </div>
             </div>
@@ -177,7 +177,7 @@
 
             <div>
                 <div class="fp-meta">
-                    <div id="fpTitle" class="fp-title marquee"><span class="marquee-inner">Выберите трек</span></div>
+                    <div id="fpTitle" class="fp-title marquee"><span class="marquee-inner">Select a track</span></div>
                     <div id="fpArtist" class="fp-artist marquee"><span class="marquee-inner">—</span></div>
                 </div>
 
@@ -197,20 +197,20 @@
                 </div>
 
                 <div class="fp-controls">
-                    <button class="fp-ctrl-btn" id="fpShuffleBtn" aria-label="Перемешать">
+                    <button class="fp-ctrl-btn" id="fpShuffleBtn" aria-label="Shuffle">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
                     </button>
-                    <button class="fp-ctrl-btn" id="fpPrevBtn" aria-label="Предыдущий">
+                    <button class="fp-ctrl-btn" id="fpPrevBtn" aria-label="Previous">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
                     </button>
-                    <button class="fp-ctrl-btn play-pause" id="fpPlayPauseBtn" aria-label="Воспроизвести / Пауза">
+                    <button class="fp-ctrl-btn play-pause" id="fpPlayPauseBtn" aria-label="Play / Pause">
                         <svg id="fpPlayIcon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                         <svg id="fpPauseIcon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                     </button>
-                    <button class="fp-ctrl-btn" id="fpNextBtn" aria-label="Следующий">
+                    <button class="fp-ctrl-btn" id="fpNextBtn" aria-label="Next">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
                     </button>
-                    <button class="fp-ctrl-btn" id="fpRepeatBtn" aria-label="Повтор трека">
+                    <button class="fp-ctrl-btn" id="fpRepeatBtn" aria-label="Repeat track">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
                     </button>
                 </div>
@@ -218,45 +218,45 @@
         </div>
     </div>
 
-    <button id="scrollTopBtn" class="scroll-top-btn" type="button" aria-label="Наверх">
+    <button id="scrollTopBtn" class="scroll-top-btn" type="button" aria-label="Back to top">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
     </button>
 
     <div id="settingsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="settingsSheet" class="settings-sheet settings-main-sheet" role="dialog" aria-modal="true" aria-label="Настройки">
+        <div id="settingsSheet" class="settings-sheet settings-main-sheet" role="dialog" aria-modal="true" aria-label="Settings">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:12px;">
-                <h2>Настройки</h2>
-                <button id="settingsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2>Settings</h2>
+                <button id="settingsCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
 
             <div id="settingsTabs" class="segmented-control segmented-4 settings-tabs" role="tablist">
-                <button class="seg-btn active" data-settings-tab="player" type="button" role="tab">Плеер</button>
-                <button class="seg-btn" data-settings-tab="audio" type="button" role="tab">Звук</button>
-                <button class="seg-btn" data-settings-tab="appearance" type="button" role="tab">Вид</button>
-                <button class="seg-btn" data-settings-tab="system" type="button" role="tab">Система</button>
+                <button class="seg-btn active" data-settings-tab="player" type="button" role="tab">Player</button>
+                <button class="seg-btn" data-settings-tab="audio" type="button" role="tab">Sound</button>
+                <button class="seg-btn" data-settings-tab="appearance" type="button" role="tab">Look</button>
+                <button class="seg-btn" data-settings-tab="system" type="button" role="tab">System</button>
             </div>
 
             <div id="settingsBody" class="settings-body">
             <div class="settings-tab-panel active" data-settings-panel="player">
                 <div class="settings-section">
                     <div class="settings-label-row">
-                        <span class="settings-label">Таймер сна</span>
+                        <span class="settings-label">Sleep timer</span>
                         <span id="sleepTimerBadge" class="sleep-badge"></span>
                     </div>
                     <div id="sleepSegment" class="segmented-control segmented-5">
-                        <button class="seg-btn" data-sleep="off" type="button">Выкл</button>
-                        <button class="seg-btn" data-sleep="15" type="button">15м</button>
-                        <button class="seg-btn" data-sleep="30" type="button">30м</button>
-                        <button class="seg-btn" data-sleep="60" type="button">60м</button>
-                        <button class="seg-btn" data-sleep="track" type="button">Трек</button>
+                        <button class="seg-btn" data-sleep="off" type="button">Off</button>
+                        <button class="seg-btn" data-sleep="15" type="button">15m</button>
+                        <button class="seg-btn" data-sleep="30" type="button">30m</button>
+                        <button class="seg-btn" data-sleep="60" type="button">60m</button>
+                        <button class="seg-btn" data-sleep="track" type="button">Track</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Скорость</div>
+                    <div class="settings-label">Playback speed</div>
                     <div id="speedSegment" class="segmented-control segmented-4">
                         <button class="seg-btn" data-speed="0.8" type="button">0.8×</button>
                         <button class="seg-btn" data-speed="1" type="button">1.0×</button>
@@ -268,22 +268,22 @@
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-title">Плавный Play / Pause</span>
+                            <span class="setting-title">Smooth Play / Pause</span>
                             <input type="checkbox" id="optAudioFade" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Автопереход к следующему</span>
+                            <span class="setting-title">Auto-play next track</span>
                             <input type="checkbox" id="optAutoNext" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Запоминать последний трек</span>
+                            <span class="setting-title">Remember last track</span>
                             <input type="checkbox" id="optRememberLast" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Сразу открывать плеер</span>
+                            <span class="setting-title">Open player on tap</span>
                             <input type="checkbox" id="optAutoOpenPlayer" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
@@ -291,32 +291,32 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Сортировка списка</div>
+                    <div class="settings-label">Sort tracks</div>
                     <div id="sortSegment" class="segmented-control segmented-4">
-                        <button class="seg-btn" data-sort="newest" type="button">Новые</button>
-                        <button class="seg-btn" data-sort="oldest" type="button">Старые</button>
-                        <button class="seg-btn" data-sort="title" type="button">А–Я</button>
-                        <button class="seg-btn" data-sort="artist" type="button">Автор</button>
+                        <button class="seg-btn" data-sort="newest" type="button">Newest</button>
+                        <button class="seg-btn" data-sort="oldest" type="button">Oldest</button>
+                        <button class="seg-btn" data-sort="title" type="button">A–Z</button>
+                        <button class="seg-btn" data-sort="artist" type="button">Artist</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Горизонтальный свайп</div>
+                    <div class="settings-label">Horizontal swipe</div>
                     <div id="swipeModeSegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-swipe-mode="playlists" type="button">Плейлисты</button>
-                        <button class="seg-btn" data-swipe-mode="tracks" type="button">Треки</button>
+                        <button class="seg-btn" data-swipe-mode="playlists" type="button">Playlists</button>
+                        <button class="seg-btn" data-swipe-mode="tracks" type="button">Tracks</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-title">Автопрокрутка к треку</span>
+                            <span class="setting-title">Auto-scroll to active track</span>
                             <input type="checkbox" id="optAutoScroll" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Перетаскивание треков</span>
+                            <span class="setting-title">Drag to reorder tracks</span>
                             <input type="checkbox" id="optDragReorder" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
@@ -328,14 +328,14 @@
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-title">Эквалайзер</span>
+                            <span class="setting-title">Equalizer</span>
                             <input type="checkbox" id="optAudioEq" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
                             <span class="setting-text">
-                                <span class="setting-title">Нормализация громкости <span id="eqLoudnessBadge" class="sleep-badge"></span></span>
-                                <span class="setting-desc">Выравнивание уровня между треками</span>
+                                <span class="setting-title">Loudness normalization <span id="eqLoudnessBadge" class="sleep-badge"></span></span>
+                                <span class="setting-desc">Keep volume consistent across tracks</span>
                             </span>
                             <input type="checkbox" id="optLoudnessNorm" class="toggle-input">
                             <span class="toggle-switch"></span>
@@ -345,17 +345,17 @@
 
                 <div id="eqPanel" class="eq-panel eq-disabled">
                     <div class="eq-topbar">
-                        <span class="eq-topbar-label">Пресеты</span>
+                        <span class="eq-topbar-label">Presets</span>
                         <div class="eq-select-wrap">
-                            <select id="eqPresetSelect" class="eq-preset-select" aria-label="Пресет эквалайзера">
-                                <option value="flat">Ровный</option>
-                                <option value="bass">Усиление баса</option>
-                                <option value="vocal">Вокал</option>
-                                <option value="electronic">Электроника</option>
-                                <option value="rock">Рок</option>
-                                <option value="acoustic">Акустика</option>
-                                <option value="night">Ночной</option>
-                                <option value="custom">Свой</option>
+                            <select id="eqPresetSelect" class="eq-preset-select" aria-label="Equalizer preset">
+                                <option value="flat">Flat</option>
+                                <option value="bass">Bass Boost</option>
+                                <option value="vocal">Vocal</option>
+                                <option value="electronic">Electronic</option>
+                                <option value="rock">Rock</option>
+                                <option value="acoustic">Acoustic</option>
+                                <option value="night">Late Night</option>
+                                <option value="custom">Custom</option>
                             </select>
                             <svg class="eq-select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                         </div>
@@ -369,7 +369,7 @@
                         <div class="eq-graph-col">
                             <div id="eqGraphWrap" class="eq-graph-wrap">
                                 <div id="eqTooltip" class="eq-tooltip" aria-hidden="true">0 dB</div>
-                                <svg id="eqGraphSvg" class="eq-graph-svg" viewBox="0 0 360 148" preserveAspectRatio="none" role="group" aria-label="График эквалайзера">
+                                <svg id="eqGraphSvg" class="eq-graph-svg" viewBox="0 0 360 148" preserveAspectRatio="none" role="group" aria-label="Equalizer curve">
                                     <defs>
                                         <linearGradient id="eqAreaGrad" x1="0" y1="0" x2="0" y2="1">
                                             <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.44"/>
@@ -394,22 +394,22 @@
                     </div>
 
                     <div class="eq-footer">
-                        <button id="eqResetBtn" class="eq-reset-btn" type="button">Сброс</button>
+                        <button id="eqResetBtn" class="eq-reset-btn" type="button">Reset</button>
                     </div>
                 </div>
             </div>
 
             <div class="settings-tab-panel" data-settings-panel="appearance">
                 <div class="settings-section">
-                    <div class="settings-label">Тон палитры</div>
+                    <div class="settings-label">Palette tone</div>
                     <div id="accentToneSegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-accent-tone="cool" type="button">Холодный</button>
-                        <button class="seg-btn" data-accent-tone="warm" type="button">Тёплый</button>
+                        <button class="seg-btn" data-accent-tone="cool" type="button">Cool</button>
+                        <button class="seg-btn" data-accent-tone="warm" type="button">Warm</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Акцентный цвет</div>
+                    <div class="settings-label">Accent color</div>
                     <div id="accentPalette" class="accent-palette">
                         <button class="accent-swatch" data-accent="spotify" style="--swatch:#74d4a7" aria-label="Mint" type="button"></button>
                         <button class="accent-swatch" data-accent="telegram" style="--swatch:var(--tg-theme-button-color, #89b4fa)" aria-label="Telegram / Blue" type="button"></button>
@@ -421,16 +421,16 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Текст на акценте</div>
+                    <div class="settings-label">Text on accent</div>
                     <div id="accentFgSegment" class="segmented-control">
-                        <button class="seg-btn" data-accent-fg="auto" type="button">Авто</button>
-                        <button class="seg-btn" data-accent-fg="light" type="button">Светлый</button>
-                        <button class="seg-btn" data-accent-fg="dark" type="button">Тёмный</button>
+                        <button class="seg-btn" data-accent-fg="auto" type="button">Auto</button>
+                        <button class="seg-btn" data-accent-fg="light" type="button">Light</button>
+                        <button class="seg-btn" data-accent-fg="dark" type="button">Dark</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Шрифт</div>
+                    <div class="settings-label">Font</div>
                     <div id="fontSegment" class="segmented-control segmented-3-grid">
                         <button class="seg-btn" data-font="manrope" type="button">Manrope</button>
                         <button class="seg-btn" data-font="jakarta" type="button">Jakarta</button>
@@ -442,106 +442,106 @@
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Тема плеера</div>
+                    <div class="settings-label">Player theme</div>
                     <div id="fpThemeSegment" class="segmented-control">
-                        <button class="seg-btn" data-fp-theme="auto" type="button">Авто</button>
-                        <button class="seg-btn" data-fp-theme="dark" type="button">Тёмный</button>
-                        <button class="seg-btn" data-fp-theme="light" type="button">Светлый</button>
+                        <button class="seg-btn" data-fp-theme="auto" type="button">Auto</button>
+                        <button class="seg-btn" data-fp-theme="dark" type="button">Dark</button>
+                        <button class="seg-btn" data-fp-theme="light" type="button">Light</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Стиль обложки</div>
+                    <div class="settings-label">Cover style</div>
                     <div id="coverStyleSegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-cover-style="square" type="button">Квадрат</button>
-                        <button class="seg-btn" data-cover-style="vinyl" type="button">Винил</button>
+                        <button class="seg-btn" data-cover-style="square" type="button">Square</button>
+                        <button class="seg-btn" data-cover-style="vinyl" type="button">Vinyl</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Стиль списка</div>
+                    <div class="settings-label">List style</div>
                     <div id="listStyleSegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-list-style="flat" type="button">Плоский</button>
-                        <button class="seg-btn" data-list-style="cards" type="button">Карточки</button>
+                        <button class="seg-btn" data-list-style="flat" type="button">Flat</button>
+                        <button class="seg-btn" data-list-style="cards" type="button">Cards</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Плотность списка</div>
+                    <div class="settings-label">List density</div>
                     <div id="densitySegment" class="segmented-control segmented-2">
-                        <button class="seg-btn" data-density="normal" type="button">Обычный</button>
-                        <button class="seg-btn" data-density="compact" type="button">Компактный</button>
+                        <button class="seg-btn" data-density="normal" type="button">Normal</button>
+                        <button class="seg-btn" data-density="compact" type="button">Compact</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Фон плеера</div>
+                    <div class="settings-label">Player background</div>
                     <div id="ambientStyleSegment" class="segmented-control segmented-3-grid">
-                        <button class="seg-btn" data-ambient-style="mesh" type="button">Меш</button>
-                        <button class="seg-btn" data-ambient-style="aurora" type="button">Сияние</button>
-                        <button class="seg-btn" data-ambient-style="bokeh" type="button">Боке</button>
-                        <button class="seg-btn" data-ambient-style="parallax" type="button">Параллакс</button>
-                        <button class="seg-btn" data-ambient-style="drift" type="button">Дрейф</button>
-                        <button class="seg-btn" data-ambient-style="static" type="button">Статика</button>
+                        <button class="seg-btn" data-ambient-style="mesh" type="button">Mesh</button>
+                        <button class="seg-btn" data-ambient-style="aurora" type="button">Aurora</button>
+                        <button class="seg-btn" data-ambient-style="bokeh" type="button">Bokeh</button>
+                        <button class="seg-btn" data-ambient-style="parallax" type="button">Parallax</button>
+                        <button class="seg-btn" data-ambient-style="drift" type="button">Drift</button>
+                        <button class="seg-btn" data-ambient-style="static" type="button">Static</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <div class="settings-label">Анимация фона</div>
+                    <div class="settings-label">Background motion</div>
                     <div id="ambientMotionSegment" class="segmented-control segmented-4">
-                        <button class="seg-btn" data-ambient-motion="off" type="button">Выкл</button>
-                        <button class="seg-btn" data-ambient-motion="soft" type="button">Мягкая</button>
-                        <button class="seg-btn" data-ambient-motion="medium" type="button">Средняя</button>
-                        <button class="seg-btn" data-ambient-motion="vivid" type="button">Яркая</button>
+                        <button class="seg-btn" data-ambient-motion="off" type="button">Off</button>
+                        <button class="seg-btn" data-ambient-motion="soft" type="button">Soft</button>
+                        <button class="seg-btn" data-ambient-motion="medium" type="button">Medium</button>
+                        <button class="seg-btn" data-ambient-motion="vivid" type="button">Vivid</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-title">Размытый фон обложки</span>
+                            <span class="setting-title">Blurred cover background</span>
                             <input type="checkbox" id="optAmbientBg" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Аура за обложкой</span>
+                            <span class="setting-title">Cover glow</span>
                             <input type="checkbox" id="optCoverHalo" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Пульсация обложки под бит</span>
+                            <span class="setting-title">Beat-reactive cover pulse</span>
                             <input type="checkbox" id="optCoverBeat" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Звуковая волна</span>
+                            <span class="setting-title">Waveform seekbar</span>
                             <input type="checkbox" id="optWaveformSeek" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <div id="waveformStyleSection" class="settings-sub-section">
                             <div id="waveformStyleSegment" class="segmented-control">
-                                <button class="seg-btn" data-wf-style="ribbon" type="button">Линии</button>
-                                <button class="seg-btn" data-wf-style="bars" type="button">Столбики</button>
-                                <button class="seg-btn" data-wf-style="mountain" type="button">Силуэт</button>
+                                <button class="seg-btn" data-wf-style="ribbon" type="button">Lines</button>
+                                <button class="seg-btn" data-wf-style="bars" type="button">Bars</button>
+                                <button class="seg-btn" data-wf-style="mountain" type="button">Silhouette</button>
                             </div>
                         </div>
                         <label class="setting-row">
-                            <span class="setting-title">Эквалайзер на обложке</span>
+                            <span class="setting-title">Equalizer on cover</span>
                             <input type="checkbox" id="optEqualizer" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Бегущая строка</span>
+                            <span class="setting-title">Scrolling track title</span>
                             <input type="checkbox" id="optMarquee" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Скрыть кнопку «В чат»</span>
+                            <span class="setting-title">Hide "Send to chat" button</span>
                             <input type="checkbox" id="optHideSendBtn" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Скрыть кнопку удаления</span>
+                            <span class="setting-title">Hide delete button</span>
                             <input type="checkbox" id="optHideDeleteBtn" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
@@ -553,17 +553,17 @@
                 <div class="settings-section">
                     <div class="settings-list">
                         <label class="setting-row">
-                            <span class="setting-title">Полноэкранный режим</span>
+                            <span class="setting-title">Fullscreen mode</span>
                             <input type="checkbox" id="optMobileFullscreen" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Виброотклик</span>
+                            <span class="setting-title">Haptic feedback</span>
                             <input type="checkbox" id="optHaptic" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
                         <label class="setting-row">
-                            <span class="setting-title">Экономия заряда</span>
+                            <span class="setting-title">Battery saver</span>
                             <input type="checkbox" id="optReducedMotion" class="toggle-input">
                             <span class="toggle-switch"></span>
                         </label>
@@ -574,68 +574,68 @@
                     <div class="pwa-settings-card">
                         <div class="pwa-settings-row">
                             <div class="setting-text">
-                                <span class="setting-title">Приложение (PWA)</span>
-                                <span class="setting-desc">Открыть в браузере и добавить на экран</span>
+                                <span class="setting-title">App (PWA)</span>
+                                <span class="setting-desc">Open in browser and add to Home Screen</span>
                             </div>
-                            <button id="pwaInstallBtn" class="room-chip-btn primary" type="button">Открыть</button>
+                            <button id="pwaInstallBtn" class="room-chip-btn primary" type="button">Open</button>
                         </div>
                         <div class="pwa-settings-row">
                             <div class="setting-text">
-                                <span class="setting-title">Оффлайн-кэш</span>
-                                <span id="offlineCacheInfo" class="setting-desc">0 треков · 0 МБ</span>
+                                <span class="setting-title">Offline cache</span>
+                                <span id="offlineCacheInfo" class="setting-desc">0 tracks · 0 MB</span>
                             </div>
-                            <button id="clearOfflineCacheBtn" class="room-chip-btn" type="button">Очистить</button>
+                            <button id="clearOfflineCacheBtn" class="room-chip-btn" type="button">Clear</button>
                         </div>
                     </div>
                 </div>
 
-                <button id="settingsResetBtn" class="settings-reset-btn" type="button">Сбросить настройки</button>
+                <button id="settingsResetBtn" class="settings-reset-btn" type="button">Reset settings</button>
             </div>
             </div>
         </div>
     </div>
 
     <div id="plActionsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="plActionsSheet" class="settings-sheet action-sheet" role="dialog" aria-modal="true" aria-label="Действия с плейлистом">
+        <div id="plActionsSheet" class="settings-sheet action-sheet" role="dialog" aria-modal="true" aria-label="Playlist actions">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:12px;">
-                <h2 id="plActionsTitle">Плейлист</h2>
-                <button id="plActionsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2 id="plActionsTitle">Playlist</h2>
+                <button id="plActionsCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div class="action-sheet-list">
                 <button id="plOfflineDownloadBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
-                    <span id="plOfflineDownloadLabel">Скачать плейлист оффлайн</span>
+                    <span id="plOfflineDownloadLabel">Save playlist offline</span>
                 </button>
                 <button id="plAddTracksBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
-                    <span>Добавить / убрать треки</span>
+                    <span>Add / remove tracks</span>
                 </button>
                 <button id="plEditBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
-                    <span>Изменить название и иконку</span>
+                    <span>Edit name and icon</span>
                 </button>
                 <button id="plDeleteBtn" class="action-sheet-btn danger" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span>
-                    <span>Удалить плейлист</span>
+                    <span>Delete playlist</span>
                 </button>
             </div>
         </div>
     </div>
 
     <div id="plModalBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="plModalSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Плейлист">
+        <div id="plModalSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Playlist">
             <div class="settings-handle"></div>
             <div class="settings-header">
-                <h2 id="plModalTitle">Новый плейлист</h2>
-                <button id="plModalCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2 id="plModalTitle">New playlist</h2>
+                <button id="plModalCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div class="settings-section">
-                <div class="settings-label">Иконка</div>
+                <div class="settings-label">Icon</div>
                 <div id="plEmojiPicker" class="emoji-picker">
                     <button class="emoji-btn active" data-emoji="🎧" type="button">🎧</button>
                     <button class="emoji-btn" data-emoji="🏋️" type="button">🏋️</button>
@@ -650,113 +650,113 @@
                 </div>
             </div>
             <div class="settings-section">
-                <div class="settings-label">Название</div>
-                <input type="text" id="plNameInput" class="search-box" maxlength="32" placeholder="Например: Тренировка">
+                <div class="settings-label">Name</div>
+                <input type="text" id="plNameInput" class="search-box" maxlength="32" placeholder="e.g. Workout">
             </div>
-            <button id="plModalSaveBtn" class="modal-primary-btn" type="button">Создать</button>
+            <button id="plModalSaveBtn" class="modal-primary-btn" type="button">Create</button>
         </div>
     </div>
 
     <div id="addTracksBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="addTracksSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Добавить треки">
+        <div id="addTracksSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Add tracks">
             <div class="settings-handle"></div>
             <div class="settings-header">
-                <h2 id="addTracksTitle">Выбрать треки</h2>
-                <button id="addTracksCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2 id="addTracksTitle">Select tracks</h2>
+                <button id="addTracksCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
-            <input type="text" id="addTracksSearch" class="search-box" placeholder="Фильтр треков..." style="margin-bottom:12px;">
+            <input type="text" id="addTracksSearch" class="search-box" placeholder="Filter tracks..." style="margin-bottom:12px;">
             <div id="addTracksList" class="picker-track-list"></div>
-            <button id="addTracksSaveBtn" class="modal-primary-btn" type="button">Готово</button>
+            <button id="addTracksSaveBtn" class="modal-primary-btn" type="button">Done</button>
         </div>
     </div>
 
     <div id="trackPlaylistsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="trackPlaylistsSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Добавить в плейлист">
+        <div id="trackPlaylistsSheet" class="settings-sheet modal-sheet" role="dialog" aria-modal="true" aria-label="Add to playlist">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:12px;">
                 <div class="tp-header-text">
-                    <h2>Добавить в плейлист</h2>
+                    <h2>Add to playlist</h2>
                     <div id="trackPlaylistsSubtitle" class="tp-subtitle"></div>
                 </div>
-                <button id="trackPlaylistsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <button id="trackPlaylistsCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div id="trackPlaylistsList" class="picker-track-list"></div>
-            <button id="trackPlaylistsCreateBtn" class="modal-primary-btn" type="button">＋ Создать новый плейлист</button>
+            <button id="trackPlaylistsCreateBtn" class="modal-primary-btn" type="button">＋ Create new playlist</button>
         </div>
     </div>
 
     <div id="trackActionsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="trackActionsSheet" class="settings-sheet action-sheet" role="dialog" aria-modal="true" aria-label="Действия с треком">
+        <div id="trackActionsSheet" class="settings-sheet action-sheet" role="dialog" aria-modal="true" aria-label="Track actions">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:12px;">
                 <div class="tp-header-text">
-                    <h2 id="trackActionsTitle">Трек</h2>
+                    <h2 id="trackActionsTitle">Track</h2>
                     <div id="trackActionsSubtitle" class="tp-subtitle"></div>
                 </div>
-                <button id="trackActionsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <button id="trackActionsCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div class="action-sheet-list">
                 <button id="trackActOfflineBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
-                    <span id="trackActOfflineLabel">Сохранить оффлайн</span>
+                    <span id="trackActOfflineLabel">Save offline</span>
                 </button>
                 <button id="trackActPlaylistBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
-                    <span>Добавить в плейлист</span>
+                    <span>Add to playlist</span>
                 </button>
                 <button id="trackActSendBtn" class="action-sheet-btn" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>
-                    <span>Отправить в чат</span>
+                    <span>Send to chat</span>
                 </button>
                 <button id="trackActDeleteBtn" class="action-sheet-btn danger" type="button">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></span>
-                    <span id="trackActDeleteLabel">Удалить трек</span>
+                    <span id="trackActDeleteLabel">Delete track</span>
                 </button>
             </div>
         </div>
     </div>
 
     <div id="statsBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="statsSheet" class="settings-sheet stats-sheet" role="dialog" aria-modal="true" aria-label="Моя статистика">
+        <div id="statsSheet" class="settings-sheet stats-sheet" role="dialog" aria-modal="true" aria-label="Listening stats">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:14px;">
-                <h2>Статистика</h2>
-                <button id="statsCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2>Stats</h2>
+                <button id="statsCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div id="statsPeriodSegment" class="segmented-control" style="margin-bottom:16px;">
-                <button class="seg-btn active" data-period="all" type="button">Всё время</button>
-                <button class="seg-btn" data-period="30d" type="button">30 дней</button>
-                <button class="seg-btn" data-period="7d" type="button">7 дней</button>
+                <button class="seg-btn active" data-period="all" type="button">All time</button>
+                <button class="seg-btn" data-period="30d" type="button">30 days</button>
+                <button class="seg-btn" data-period="7d" type="button">7 days</button>
             </div>
             <div id="statsBody" class="stats-body"></div>
         </div>
     </div>
 
     <div id="roomBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="roomSheet" class="settings-sheet room-sheet" role="dialog" aria-modal="true" aria-label="Совместное прослушивание">
+        <div id="roomSheet" class="settings-sheet room-sheet" role="dialog" aria-modal="true" aria-label="Jam Room">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:14px;">
-                <h2>Совместное прослушивание</h2>
-                <button id="roomCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2>Jam Room</h2>
+                <button id="roomCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
 
             <div id="roomLobbyView" class="room-view">
-                <p class="room-desc">Слушайте треки синхронно с друзьями прямо в Telegram — один жмёт play, играет у всех.</p>
-                <button id="roomCreateBtn" class="room-primary-btn" type="button">Создать комнату</button>
-                <div class="room-divider"><span>или войти по коду</span></div>
+                <p class="room-desc">Listen in sync with friends right in Telegram — one person presses play, everyone hears it together.</p>
+                <button id="roomCreateBtn" class="room-primary-btn" type="button">Create room</button>
+                <div class="room-divider"><span>or join by code</span></div>
                 <div class="room-join-row">
-                    <input id="roomCodeInput" class="search-box" type="text" placeholder="Код комнаты (например a7k2m9)" maxlength="24" autocomplete="off">
-                    <button id="roomJoinBtn" class="room-secondary-btn" type="button">Войти</button>
+                    <input id="roomCodeInput" class="search-box" type="text" placeholder="Room code (e.g. a7k2m9)" maxlength="24" autocomplete="off">
+                    <button id="roomJoinBtn" class="room-secondary-btn" type="button">Join</button>
                 </div>
                 <div id="roomLobbyError" class="room-error" style="display:none;"></div>
             </div>
@@ -764,60 +764,60 @@
             <div id="roomActiveView" class="room-view" style="display:none;">
                 <div class="room-code-card">
                     <div>
-                        <div class="room-code-label">Код комнаты</div>
+                        <div class="room-code-label">Room code</div>
                         <div id="roomActiveCode" class="room-code-val">—</div>
                     </div>
                     <div class="room-code-actions">
-                        <button id="roomShareBtn" class="room-chip-btn primary" type="button">Пригласить</button>
-                        <button id="roomCopyBtn" class="room-chip-btn" type="button">Копировать</button>
+                        <button id="roomShareBtn" class="room-chip-btn primary" type="button">Invite</button>
+                        <button id="roomCopyBtn" class="room-chip-btn" type="button">Copy</button>
                     </div>
                 </div>
 
                 <div id="roomControlRow" class="room-control-row" style="display:none;">
-                    <span class="room-control-label">Управление плеером</span>
+                    <span class="room-control-label">Playback control</span>
                     <div id="roomControlSegment" class="segmented-control">
-                        <button class="seg-btn active" data-mode="host" type="button">Только хост</button>
-                        <button class="seg-btn" data-mode="all" type="button">Все</button>
+                        <button class="seg-btn active" data-mode="host" type="button">Host only</button>
+                        <button class="seg-btn" data-mode="all" type="button">Everyone</button>
                     </div>
                 </div>
 
                 <div class="room-members-header">
-                    <span>В комнате</span>
+                    <span>In room</span>
                     <span id="roomMembersCount" class="room-members-badge">0</span>
                 </div>
                 <div id="roomMembersList" class="room-members-list"></div>
 
                 <button id="roomLeaveBtn" class="action-sheet-btn danger" type="button" style="margin-top:14px;">
                     <span class="action-sheet-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span>
-                    <span>Выйти из комнаты</span>
+                    <span>Leave room</span>
                 </button>
             </div>
         </div>
     </div>
 
     <div id="discoverBackdrop" class="settings-backdrop" aria-hidden="true">
-        <div id="discoverSheet" class="settings-sheet discover-sheet" role="dialog" aria-modal="true" aria-label="Поиск и скачивание музыки">
+        <div id="discoverSheet" class="settings-sheet discover-sheet" role="dialog" aria-modal="true" aria-label="Search and download music">
             <div class="settings-handle"></div>
             <div class="settings-header" style="margin-bottom:10px;">
-                <h2>Поиск музыки</h2>
-                <button id="discoverCloseBtn" class="header-icon-btn" type="button" aria-label="Закрыть">
+                <h2>Discover Music</h2>
+                <button id="discoverCloseBtn" class="header-icon-btn" type="button" aria-label="Close">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                 </button>
             </div>
             <div class="discover-search-row">
-                <input id="discoverInput" class="discover-input" type="text" placeholder="Трек, артист или ссылка Spotify / YouTube..." autocomplete="off" enterkeyhint="search">
-                <button id="discoverClearBtn" class="discover-clear-btn" type="button" aria-label="Очистить" style="display:none;">✕</button>
+                <input id="discoverInput" class="discover-input" type="text" placeholder="Track, artist, or Spotify / YouTube link..." autocomplete="off" enterkeyhint="search">
+                <button id="discoverClearBtn" class="discover-clear-btn" type="button" aria-label="Clear" style="display:none;">✕</button>
             </div>
             <div id="discoverTargetHint" class="discover-target-hint" style="display:none;"></div>
             <div id="discoverResults" class="discover-results">
-                <div class="discover-empty">Введи название трека, артиста или вставь ссылку Spotify / YouTube / SoundCloud</div>
+                <div class="discover-empty">Enter a track or artist name, or paste a Spotify / YouTube / SoundCloud link</div>
             </div>
         </div>
     </div>
 
     <div id="undoToast" class="undo-toast" role="status" aria-live="polite">
-        <span id="undoToastText" class="undo-toast-text">Трек удалён</span>
-        <button id="undoDeleteBtn" class="undo-toast-btn" type="button">Отменить</button>
+        <span id="undoToastText" class="undo-toast-text">Track deleted</span>
+        <button id="undoDeleteBtn" class="undo-toast-btn" type="button">Undo</button>
     </div>
 
     <audio id="audioElement" preload="metadata"></audio>
