@@ -154,6 +154,60 @@ class SpotifyParsingAndFallbackTests(unittest.TestCase):
         self.assertEqual(res["tracks"][0]["title"], "Midnight City")
         self.assertEqual(res["tracks"][1]["performer"], "Kavinsky")
 
+    def test_deezer_search_and_inspect_fallback(self):
+        fake_search = {
+            "data": [
+                {
+                    "id": 3135556,
+                    "title": "Harder, Better, Faster, Stronger",
+                    "duration": 224,
+                    "artist": {"name": "Daft Punk"},
+                    "album": {
+                        "title": "Discovery",
+                        "cover_xl": "https://cdn.deezer.com/xl.jpg",
+                        "cover_medium": "https://cdn.deezer.com/med.jpg",
+                    },
+                }
+            ]
+        }
+        mock_search_resp = MagicMock(status_code=200)
+        mock_search_resp.json.return_value = fake_search
+
+        with patch.object(sp_mod.requests, "get", return_value=mock_search_resp):
+            results = sp_mod.search_deezer_sync("Daft Punk Harder", limit=5, offset=0)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["source"], "deezer")
+        self.assertEqual(results[0]["url"], "https://www.deezer.com/track/3135556")
+        self.assertEqual(results[0]["performer"], "Daft Punk")
+        self.assertEqual(results[0]["album"], "Discovery")
+        self.assertEqual(results[0]["duration"], "3:44")
+        self.assertEqual(results[0]["cover_url"], "https://cdn.deezer.com/xl.jpg")
+
+        fake_track = {
+            "id": 3135556,
+            "title": "Harder, Better, Faster, Stronger",
+            "duration": 224,
+            "isrc": "GBDUW0000059",
+            "contributors": [{"name": "Daft Punk"}],
+            "album": {
+                "title": "Discovery",
+                "cover_xl": "https://cdn.deezer.com/xl.jpg",
+                "cover_medium": "https://cdn.deezer.com/med.jpg",
+            },
+        }
+        mock_track_resp = MagicMock(status_code=200)
+        mock_track_resp.json.return_value = fake_track
+
+        with patch.object(sp_mod.requests, "get", return_value=mock_track_resp):
+            meta = sp_mod.inspect_spotify_metadata_sync("https://www.deezer.com/track/3135556")
+
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta["type"], "track")
+        self.assertEqual(meta["isrc"], "GBDUW0000059")
+        self.assertEqual(meta["album"], "Discovery")
+        self.assertEqual(meta["duration_sec"], 224)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,6 +41,7 @@ from services.spotify import (
     normalize_query,
     parse_external_media_url,
     parse_spotify_url,
+    search_deezer_sync,
     search_spotify_sync,
 )
 
@@ -145,7 +146,7 @@ async def _run_discover_download_job(
                     loop.call_soon_threadsafe(emit_progress, st, label)
 
                 emit_progress("searching", "🔎 Searching...")
-                if source == "spotify" and (not cover_url or not isrc):
+                if source in ("spotify", "deezer") and (not cover_url or not isrc):
                     try:
                         sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
                         if sp_meta and sp_meta.get("type") == "track":
@@ -398,6 +399,26 @@ async def discover_search(request: web.Request):
                 "isrc": item.get("isrc"),
                 "album": item.get("album"),
             })
+
+        if not raw_items:
+            try:
+                dz_results = await asyncio.to_thread(search_deezer_sync, clean_q, 10, 0)
+                for item in dz_results:
+                    raw_items.append({
+                        "id": item["id"],
+                        "url": item["url"],
+                        "source": "deezer",
+                        "title": item["title"],
+                        "performer": item["performer"],
+                        "duration_sec": item.get("duration_sec", 0),
+                        "duration": item.get("duration") or _format_duration(item.get("duration_sec", 0)),
+                        "cover_url": item.get("cover_url") or "",
+                        "thumb_url": item.get("thumb_url") or item.get("cover_url") or "",
+                        "isrc": item.get("isrc"),
+                        "album": item.get("album"),
+                    })
+            except Exception as e:
+                logger.warning("Discover Deezer fallback search failed for %r: %s", clean_q, e)
 
         if not raw_items:
             try:

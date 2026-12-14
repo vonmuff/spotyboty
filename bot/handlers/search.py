@@ -17,7 +17,7 @@ from bot.handlers.downloads import (
 )
 from services.cache import find_cached_track
 from services.downloader import get_ytmusic_client
-from services.spotify import normalize_query, parse_external_media_url, search_spotify_sync
+from services.spotify import normalize_query, parse_external_media_url, search_deezer_sync, search_spotify_sync
 
 logger = logging.getLogger(__name__)
 
@@ -79,13 +79,20 @@ def _search_ytmusic_fallback_sync(query: str, limit: int = 5, offset: int = 0) -
 
 
 def _search_tracks_with_fallback_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict]:
-    """Ищет треки в Spotify API; при ошибке или недействительных ключах переключается на YouTube Music."""
+    """Ищет треки в Spotify API -> Deezer Public API -> YouTube Music."""
     try:
         results = search_spotify_sync(query, limit, offset)
         if results:
             return results
     except Exception as e:
-        logger.warning("Spotipy search error (offset=%s): %s — trying YouTube Music fallback", offset, e)
+        logger.warning("Spotipy search error (offset=%s): %s — trying Deezer fallback", offset, e)
+
+    try:
+        dz_results = search_deezer_sync(query, limit, offset)
+        if dz_results:
+            return dz_results
+    except Exception as e:
+        logger.warning("Deezer fallback search error (offset=%s): %s — trying YTMusic", offset, e)
 
     try:
         return _search_ytmusic_fallback_sync(query, limit, offset)
@@ -109,7 +116,8 @@ async def _build_search_markup(
             if len(btn_label) > 60:
                 btn_label = btn_label[:57] + "..."
 
-            cb_prefix = "dl_yt" if item.get("source") == "youtube" else "dl_sp"
+            src = item.get("source")
+            cb_prefix = "dl_yt" if src == "youtube" else ("dl_dz" if src == "deezer" else "dl_sp")
             buttons.append([
                 InlineKeyboardButton(
                     text=btn_label,
@@ -152,6 +160,23 @@ async def cq_download_selected_spotify(callback: types.CallbackQuery):
         user_id=callback.from_user.id,
         clean_query=spotify_url,
         cache_key=spotify_url,
+        status_text="⏳ Скачиваю выбранный трек...",
+        existing_status_msg=callback.message,
+    )
+
+
+@router.callback_query(F.data.startswith("dl_dz:"))
+async def cq_download_selected_deezer(callback: types.CallbackQuery):
+    """Обработчик выбора трека из прослойки Deezer Public API (метаданные Deezer -> аудио YTMusic)."""
+    track_id = callback.data.split(":", 1)[1]
+    deezer_url = f"https://www.deezer.com/track/{track_id}"
+    await callback.answer("🎧 Проверяю трек...")
+
+    await process_and_send_download(
+        target_message=callback.message,
+        user_id=callback.from_user.id,
+        clean_query=deezer_url,
+        cache_key=deezer_url,
         status_text="⏳ Скачиваю выбранный трек...",
         existing_status_msg=callback.message,
     )

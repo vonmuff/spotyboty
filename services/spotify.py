@@ -26,6 +26,7 @@ YOUTUBE_URL_RE = re.compile(
 )
 SOUNDCLOUD_URL_RE = re.compile(r"https?://(?:(?:www|m)\.)?soundcloud\.com/([^\s?#/]+/[^\s?#/]+)")
 SHORT_SOUNDCLOUD_URL_RE = re.compile(r"https?://on\.soundcloud\.com/\S+")
+DEEZER_TRACK_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?deezer\.com/(?:[a-z]{2}/)?track/(\d+)")
 
 SEED_DISCOVERY_QUERIES = [
     "year:2026",
@@ -112,6 +113,12 @@ def parse_spotify_url(text: str) -> Optional[tuple[str, str]]:
     if match:
         return match.group(1), match.group(2)
     return None
+
+
+def parse_deezer_track_url(text: str) -> Optional[str]:
+    """Извлекает track_id из ссылки deezer.com/track/<id>."""
+    match = DEEZER_TRACK_URL_RE.search(text or "")
+    return match.group(1) if match else None
 
 
 def parse_external_media_url(text: str) -> Optional[tuple[str, str]]:
@@ -234,6 +241,114 @@ def search_spotify_sync(query: str, limit: int = 5, offset: int = 0) -> list[dic
             "album": (item.get("album") or {}).get("name"),
         })
     return tracks
+
+
+def _format_deezer_track(item: dict) -> Optional[dict]:
+    """Преобразует объект трека Deezer Public API в единый формат метаданных SpotyBoty."""
+    track_id = item.get("id")
+    if not track_id:
+        return None
+    title = (item.get("title") or item.get("title_short") or "Без названия").strip()
+    contributors = item.get("contributors") or []
+    artists = ", ".join(
+        c.get("name", "").strip()
+        for c in contributors
+        if isinstance(c, dict) and c.get("name")
+    )
+    if not artists:
+        artists = ((item.get("artist") or {}).get("name") or "").strip()
+    total_sec = int(item.get("duration") or 0)
+    duration_str = f"{total_sec // 60}:{total_sec % 60:02d}"
+    album = item.get("album") or {}
+    cover_url = (
+        album.get("cover_xl")
+        or album.get("cover_big")
+        or album.get("cover_medium")
+        or album.get("cover")
+    )
+    thumb_url = album.get("cover_medium") or album.get("cover_big") or cover_url
+    return {
+        "id": str(track_id),
+        "url": f"https://www.deezer.com/track/{track_id}",
+        "source": "deezer",
+        "title": title,
+        "performer": artists or "Deezer",
+        "duration": duration_str,
+        "duration_sec": total_sec,
+        "cover_url": cover_url,
+        "thumb_url": thumb_url,
+        "isrc": item.get("isrc"),
+        "album": (album.get("title") or "").strip() or None,
+    }
+
+
+def search_deezer_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict]:
+    """
+    Публичный поиск треков в Deezer API (без ключей и OAuth).
+    Используется как прослойка чистых метаданных перед YouTube Music при недоступности Spotify API.
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+    try:
+        resp = requests.get(
+            "https://api.deezer.com/search/track",
+            params={"q": q, "limit": max(1, min(limit, 25)), "index": max(0, offset)},
+            timeout=8,
+            headers={"Accept": "application/json"},
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        if not isinstance(data, dict) or data.get("error"):
+            return []
+        tracks = []
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            formatted = _format_deezer_track(item)
+            if formatted:
+                tracks.append(formatted)
+        return tracks
+    except Exception as e:
+        logger.warning("Deezer search error for %r: %s", q, e)
+        return []
+
+
+def inspect_deezer_track_sync(track_id: str) -> Optional[dict]:
+    """Получает полные метаданные трека Deezer (включая ISRC, альбом, всех артистов и cover_xl)."""
+    tid = str(track_id or "").strip()
+    if not tid.isdigit():
+        return None
+    try:
+        resp = requests.get(
+            f"https://api.deezer.com/track/{tid}",
+            timeout=8,
+            headers={"Accept": "application/json"},
+        )
+        if resp.status_code != 200:
+            return None
+        item = resp.json()
+        if not isinstance(item, dict) or item.get("error"):
+            return None
+        formatted = _format_deezer_track(item)
+        if not formatted:
+            return None
+        return {
+            "type": "track",
+            "title": formatted["title"],
+            "performer": formatted["performer"],
+            "url": formatted["url"],
+            "duration_sec": formatted["duration_sec"],
+            "cover_url": formatted["cover_url"],
+            "thumb_url": formatted["thumb_url"],
+            "isrc": formatted.get("isrc"),
+            "album": formatted.get("album"),
+            "total_tracks": 1,
+        }
+    except Exception as e:
+        logger.warning("Deezer track inspect error (%s): %s", tid, e)
+        return None
 
 
 def _inspect_spotify_embed_track_sync(track_id: str) -> Optional[dict]:
@@ -419,26 +534,51 @@ def inspect_spotify_metadata_sync(query: str) -> Optional[dict]:
             }
         return None
 
-    if "spotify.com" not in query.lower() and is_spotify_api_available():
-        try:
-            res = search_spotify_sync(query, limit=1)
-            if res:
-                first = res[0]
-                return {
-                    "type": "track",
-                    "title": first["title"],
-                    "performer": first["performer"],
-                    "url": first["url"],
-                    "duration_sec": first.get("duration_sec", 0),
-                    "cover_url": first.get("cover_url"),
-                    "thumb_url": first.get("thumb_url"),
-                    "isrc": first.get("isrc"),
-                    "album": first.get("album"),
-                    "total_tracks": 1,
-                }
-        except Exception as e:
-            _handle_spotify_api_error(e)
-            logger.warning("Metadata inspect search error: %s", e)
+    deezer_id = parse_deezer_track_url(query)
+    if deezer_id:
+        return inspect_deezer_track_sync(deezer_id)
+
+    if "spotify.com" not in query.lower():
+        if is_spotify_api_available():
+            try:
+                res = search_spotify_sync(query, limit=1)
+                if res:
+                    first = res[0]
+                    return {
+                        "type": "track",
+                        "title": first["title"],
+                        "performer": first["performer"],
+                        "url": first["url"],
+                        "duration_sec": first.get("duration_sec", 0),
+                        "cover_url": first.get("cover_url"),
+                        "thumb_url": first.get("thumb_url"),
+                        "isrc": first.get("isrc"),
+                        "album": first.get("album"),
+                        "total_tracks": 1,
+                    }
+            except Exception as e:
+                _handle_spotify_api_error(e)
+                logger.warning("Metadata inspect search error: %s", e)
+
+        # Прослойка чистых метаданных через Deezer Public API перед YTMusic
+        dz_res = search_deezer_sync(query, limit=1)
+        if dz_res:
+            first = dz_res[0]
+            detailed = inspect_deezer_track_sync(first["id"])
+            if detailed:
+                return detailed
+            return {
+                "type": "track",
+                "title": first["title"],
+                "performer": first["performer"],
+                "url": first["url"],
+                "duration_sec": first.get("duration_sec", 0),
+                "cover_url": first.get("cover_url"),
+                "thumb_url": first.get("thumb_url"),
+                "isrc": first.get("isrc"),
+                "album": first.get("album"),
+                "total_tracks": 1,
+            }
     return None
 
 
