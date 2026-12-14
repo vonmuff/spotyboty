@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from typing import Optional
@@ -381,7 +382,9 @@ async def index(request):
         uid = verify_pwa_token(pwa_login, purpose="login")
         if uid is not None:
             session_token = sign_pwa_token(uid, ttl_sec=PWA_SESSION_TTL, purpose="session")
-            resp = web.HTTPFound("/")
+            room_param = request.query.get("room", "").strip()
+            redirect_to = f"/?room={room_param}" if room_param and re.match(r"^[a-zA-Z0-9_-]{4,24}$", room_param) else "/"
+            resp = web.HTTPFound(redirect_to)
             resp.set_cookie(
                 PWA_SESSION_COOKIE,
                 session_token,

@@ -32,6 +32,8 @@ let roomHeartbeatTimer = null;
 let roomDriftTimer = null;
 let roomMsgRef = 0;
 let roomJoinRef = null;
+let roomJoiningCode = null;
+let roomJoiningPromise = null;
 let roomPendingReplies = new Map();
 let roomConfigCache = null;
 
@@ -115,12 +117,78 @@ function generateRoomCode() {
     return out;
 }
 
+function extractRoomCode(rawInput) {
+    let val = String(rawInput || '').trim();
+    if (!val) return '';
+    // Поддержка вставки полной invite-ссылки (t.me/bot?startapp=room_xxx, ?start=room_xxx, ?room=xxx)
+    if (/^https?:\/\//i.test(val) || val.includes('t.me/')) {
+        try {
+            const parsed = new URL(val.startsWith('http') ? val : `https://${val}`);
+            const fromQuery = parsed.searchParams.get('startapp')
+                || parsed.searchParams.get('tgWebAppStartParam')
+                || parsed.searchParams.get('start')
+                || parsed.searchParams.get('room')
+                || '';
+            if (fromQuery) val = fromQuery.trim();
+        } catch (e) {}
+    }
+    val = val.replace(/^room_/, '');
+    return /^[a-zA-Z0-9_-]{4,24}$/.test(val) ? val : '';
+}
+
+function getStartupRoomCode() {
+    const searchParams = new URLSearchParams(window.location.search);
+    const candidates = [
+        tg?.initDataUnsafe?.start_param,
+        searchParams.get('tgWebAppStartParam'),
+        searchParams.get('room'),
+        searchParams.get('startapp'),
+    ];
+    // Фолбэк: start_param внутри сырого initData
+    if (tg?.initData) {
+        try {
+            const rawInit = new URLSearchParams(tg.initData);
+            candidates.push(rawInit.get('start_param'));
+        } catch (e) {}
+    }
+    // Фолбэк: параметры в window.location.hash (Telegram Web / Desktop)
+    if (window.location.hash && window.location.hash.length > 1) {
+        try {
+            const hashParams = new URLSearchParams(window.location.hash.slice(1));
+            candidates.push(hashParams.get('tgWebAppStartParam'));
+            candidates.push(hashParams.get('room'));
+            const hashData = hashParams.get('tgWebAppData');
+            if (hashData) {
+                const parsedHashData = new URLSearchParams(hashData);
+                candidates.push(parsedHashData.get('start_param'));
+            }
+        } catch (e) {}
+    }
+
+    for (const raw of candidates) {
+        if (!raw) continue;
+        const s = String(raw).trim();
+        // Из start_param / tgWebAppStartParam / startapp принимаем только с префиксом room_,
+        // а из ?room= — любой валидный код
+        if (s.startsWith('room_')) {
+            const code = extractRoomCode(s);
+            if (code) return code;
+        }
+    }
+    const directRoom = searchParams.get('room');
+    if (directRoom) {
+        const code = extractRoomCode(directRoom);
+        if (code) return code;
+    }
+    return '';
+}
+
 function getRoomInviteUrl(roomId) {
     const botUsername = roomConfigCache?.bot_username || '';
     if (botUsername) {
         return `https://t.me/${botUsername}?startapp=room_${roomId}`;
     }
-    const url = new URL(window.location.href);
+    const url = new URL(window.location.origin + window.location.pathname);
     url.searchParams.set('room', roomId);
     return url.toString();
 }
@@ -479,7 +547,7 @@ async function ensureRealtimeSocket() {
                 }, 25000);
 
                 joinUserChannel();
-                if (roomTargetCode && !roomManualLeave && !roomState.connected) {
+                if (roomTargetCode && !roomManualLeave && !roomState.connected && roomJoiningCode !== roomTargetCode) {
                     joinRoomChannel(roomTargetCode).catch(() => {});
                 }
                 resolve(ws);
@@ -582,39 +650,55 @@ function leaveRoom(isManual = true) {
 }
 
 async function joinRoomChannel(code) {
+    if (roomState.connected && roomState.roomId === code) {
+        return;
+    }
+    if (roomJoiningPromise && roomJoiningCode === code) {
+        return roomJoiningPromise;
+    }
     const topic = `room:${code}`;
     roomJoinRef = String(++roomMsgRef);
     roomState.roomId = code;
-    try {
-        const res = await sendPhoenixPush(topic, 'phx_join', {}, roomJoinRef);
-        roomReconnectAttempts = 0;
-        roomState.connected = true;
-        roomState.roomId = code;
-        roomState.myUserId = res?.you?.user_id ?? null;
-        await syncRoomClock(topic);
-        applyRemoteRoomState(res?.state, true);
-        startRoomDriftLoop();
+    roomJoiningCode = code;
+    roomJoiningPromise = (async () => {
+        try {
+            const res = await sendPhoenixPush(topic, 'phx_join', {}, roomJoinRef);
+            roomReconnectAttempts = 0;
+            roomState.connected = true;
+            roomState.roomId = code;
+            roomState.myUserId = res?.you?.user_id ?? null;
+            await syncRoomClock(topic);
+            applyRemoteRoomState(res?.state, true);
+            startRoomDriftLoop();
 
-        // Если создатель уже слушает трек, а комната пуста — сразу расшарим его в комнату
-        if (res?.you?.is_host && !res?.state?.track && currentFileId) {
-            const cur = allTracks.find(t => t.file_id === currentFileId);
-            if (cur) {
-                roomBroadcastTrack(cur, !audio.paused);
-                if (audio.currentTime > 0.5) {
-                    roomBroadcastPlayback(!audio.paused, audio.currentTime);
+            // Если создатель уже слушает трек, а комната пуста — сразу расшарим его в комнату
+            if (res?.you?.is_host && !res?.state?.track && currentFileId) {
+                const cur = allTracks.find(t => t.file_id === currentFileId);
+                if (cur) {
+                    roomBroadcastTrack(cur, !audio.paused);
+                    if (audio.currentTime > 0.5) {
+                        roomBroadcastPlayback(!audio.paused, audio.currentTime);
+                    }
                 }
             }
+            renderRoomUI();
+        } catch (err) {
+            showRoomError('Failed to join room.');
+            leaveRoom(true);
+            throw err;
+        } finally {
+            if (roomJoiningCode === code) {
+                roomJoiningCode = null;
+                roomJoiningPromise = null;
+            }
         }
-        renderRoomUI();
-    } catch (err) {
-        showRoomError('Failed to join room.');
-        leaveRoom(true);
-    }
+    })();
+    return roomJoiningPromise;
 }
 
 async function joinRoom(rawCode, isReconnect = false) {
-    const code = String(rawCode || '').trim().replace(/^room_/, '');
-    if (!/^[a-zA-Z0-9_-]{4,24}$/.test(code)) {
+    const code = extractRoomCode(rawCode);
+    if (!code) {
         showRoomError('Room code must be 4–24 letters or digits.');
         return;
     }
@@ -798,8 +882,11 @@ if (roomLeaveBtn) {
     });
 }
 if (roomShareBtn) {
-    roomShareBtn.addEventListener('click', () => {
+    roomShareBtn.addEventListener('click', async () => {
         if (!roomState.roomId) return;
+        if (!roomConfigCache?.bot_username) {
+            await fetchRoomConfig();
+        }
         const inviteUrl = getRoomInviteUrl(roomState.roomId);
         const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${encodeURIComponent('🎧 Join my Jam Room to listen together!')}`;
         if (tg && typeof tg.openTelegramLink === 'function') {
@@ -812,6 +899,9 @@ if (roomShareBtn) {
 if (roomCopyBtn) {
     roomCopyBtn.addEventListener('click', async () => {
         if (!roomState.roomId) return;
+        if (!roomConfigCache?.bot_username) {
+            await fetchRoomConfig();
+        }
         const inviteUrl = getRoomInviteUrl(roomState.roomId);
         try {
             await navigator.clipboard.writeText(inviteUrl);
@@ -849,13 +939,24 @@ if (roomUnlockAudioBtn) {
     });
 }
 
-// Автоподключение при открытии Mini App по invite-ссылке (?startapp=room_<id>)
+// Автоподключение при открытии Mini App по invite-ссылке (?startapp=room_<id> / ?room=<id>)
 (function checkAutoJoinRoom() {
-    const startParam = tg?.initDataUnsafe?.start_param || new URLSearchParams(window.location.search).get('room') || '';
-    if (startParam.startsWith('room_') && startParam.length > 8) {
-        setTimeout(() => joinRoom(startParam.slice(5)), 400);
-    } else if (/^[a-zA-Z0-9_-]{4,24}$/.test(new URLSearchParams(window.location.search).get('room') || '')) {
-        setTimeout(() => joinRoom(new URLSearchParams(window.location.search).get('room')), 400);
-    }
+    const code = getStartupRoomCode();
+    if (!code) return;
+
+    // Убираем ?room= из URL, чтобы при перезагрузке не переподключаться повторно
+    try {
+        const cleanUrl = new URL(window.location.href);
+        if (cleanUrl.searchParams.has('room')) {
+            cleanUrl.searchParams.delete('room');
+            window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        }
+    } catch (e) {}
+
+    setTimeout(() => {
+        if (roomCodeInput) roomCodeInput.value = code;
+        openRoomModal();
+        joinRoom(code);
+    }, 250);
 })();
 

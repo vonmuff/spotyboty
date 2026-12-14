@@ -1,5 +1,7 @@
+import re
+
 from aiogram import F, Router, types
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.config import WEBAPP_URL
@@ -9,8 +11,29 @@ from web.server import sign_pwa_token, PWA_LOGIN_TOKEN_TTL
 router = Router()
 
 
-@router.message(Command("start"))
-async def cmd_start(message: types.Message):
+_ROOM_CODE_RE = re.compile(r"^[a-zA-Z0-9_-]{4,24}$")
+
+
+@router.message(CommandStart())
+async def cmd_start(message: types.Message, command: CommandObject):
+    args = (command.args or "").strip()
+    if args.startswith("room_"):
+        room_id = args[5:]
+        if _ROOM_CODE_RE.match(room_id):
+            markup = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="🎧 Войти в Jam-комнату",
+                    web_app=WebAppInfo(url=f"{WEBAPP_URL}/?room={room_id}"),
+                )]
+            ])
+            await message.answer(
+                f"🎧 Тебя пригласили в Jam-комнату <code>{room_id}</code>!\n"
+                "Нажми кнопку ниже, чтобы подключиться:",
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+            return
+
     await message.answer(
         "Привет! Я музыкальный бот 🎧\n\n"
         "Отправь мне ссылку на <b>Spotify, YouTube, YouTube Music или SoundCloud</b> либо просто напиши название песни.\n"
