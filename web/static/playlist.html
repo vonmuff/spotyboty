@@ -18,6 +18,21 @@
 </head>
 <body>
 
+    <div id="introStage" class="intro-stage" role="dialog" aria-modal="true" aria-label="Sound Graph">
+        <canvas id="introCanvas" class="intro-canvas" aria-hidden="true"></canvas>
+        <div class="intro-top">
+            <span id="introSubtitle" class="intro-kicker">MOST PLAYED</span>
+        </div>
+
+        <div id="introGraphLayer" class="intro-graph-layer"></div>
+
+        <div class="intro-bottom">
+            <div id="introHint" class="intro-hint">
+                <span id="introHintText">Tap a track or swipe up</span>
+            </div>
+        </div>
+    </div>
+
     <div id="headerEl" class="header">
         <div class="header-top">
             <h1>My Playlist</h1>
@@ -832,5 +847,7 @@
     <script defer src="/static/js/rooms.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/offline.js?v=__ASSET_V__"></script>
     <script defer src="/static/js/discover.js?v=__ASSET_V__"></script>
+    <script defer src="/static/js/hub.js?v=__ASSET_V__"></script>
+    <script defer src="/static/js/intro.js?v=__ASSET_V__"></script>
 </body>
 </html>

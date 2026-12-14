@@ -288,6 +288,16 @@ function setTelegramHeaderColorSmooth(targetHex, instant = false) {
     tgHeaderMorphRafId = requestAnimationFrame(step);
 }
 
+function computeAdaptiveHeaderHex(baseHex, coverRgb, isLightTheme) {
+    const base = parseHexColor(baseHex);
+    if (!base || !Array.isArray(coverRgb) || coverRgb.length < 3) return baseHex;
+    const mix = isLightTheme ? 0.10 : 0.18;
+    const r = Math.round(base[0] * (1 - mix) + coverRgb[0] * mix);
+    const g = Math.round(base[1] * (1 - mix) + coverRgb[1] * mix);
+    const b = Math.round(base[2] * (1 - mix) + coverRgb[2] * mix);
+    return rgbToHex(r, g, b);
+}
+
 function applyTelegramTheme(instant = false) {
     const scheme = tg.colorScheme || 'dark';
     const fpTheme = getEffectiveFullPlayerTheme();
@@ -297,10 +307,18 @@ function applyTelegramTheme(instant = false) {
         document.documentElement.style.setProperty('--accent-fg', computeAccentFg(userSettings.accent));
     }
     const bgColor = tg.themeParams?.bg_color || (scheme === 'light' ? '#ffffff' : '#0f0f13');
-    const targetColor = isFullPlayerOpen
+    const baseTarget = isFullPlayerOpen
         ? (fpTheme === 'light' ? '#ffffff' : '#0f0f13')
         : bgColor;
+    const isLight = isFullPlayerOpen ? (fpTheme === 'light') : (scheme === 'light');
+    const targetColor = window.activeTrackAmbientRgb
+        ? computeAdaptiveHeaderHex(baseTarget, window.activeTrackAmbientRgb, isLight)
+        : baseTarget;
     setTelegramHeaderColorSmooth(targetColor, instant);
+    try {
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', targetColor);
+    } catch (e) {}
 }
 
 function computeAccentFg(accentKey) {

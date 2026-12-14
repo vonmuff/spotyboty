@@ -1160,6 +1160,7 @@ function renderTracks(options = {}) {
     const canReorderTracks = Boolean(userSettings.dragReorder) && Boolean(activePl) && !searchInput.value.trim() && (userSettings.sortOrder === 'newest' || !userSettings.sortOrder);
     const deleteSwipeLabel = activePl ? 'Remove' : 'Delete';
 
+    const isMosaicView = document.body.classList.contains('view-bento-grid');
     filteredTracks.forEach((track, idx) => {
         const isCurrent = currentFileId !== null && currentFileId === track.file_id;
         const wrap = document.createElement('div');
@@ -1174,7 +1175,8 @@ function renderTracks(options = {}) {
         wrap.className = wrapClasses.join(' ');
         wrap.dataset.fileId = track.file_id;
 
-        const coverUrl = track.cover_url ? `${track.cover_url}&w=128` : '';
+        const thumbWidth = isMosaicView ? 256 : 128;
+        const coverUrl = track.cover_url ? `${track.cover_url}&w=${thumbWidth}` : '';
         const eqHtml = isCurrent
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';
@@ -1594,6 +1596,90 @@ function refreshAllMarquees() {
 window.addEventListener('resize', refreshAllMarquees);
 
 let fpOpenTimer = null;
+let fpFlipGhostEl = null;
+let fpFlipCleanupTimer = null;
+
+function cleanupCoverFlipGhost() {
+    if (fpFlipCleanupTimer) {
+        clearTimeout(fpFlipCleanupTimer);
+        fpFlipCleanupTimer = null;
+    }
+    if (fpFlipGhostEl) {
+        fpFlipGhostEl.remove();
+        fpFlipGhostEl = null;
+    }
+    if (fpArtBox) fpArtBox.classList.remove('flip-hidden');
+    if (playerCover) playerCover.classList.remove('flip-hidden');
+}
+
+function runCoverFlipTransition(direction) {
+    cleanupCoverFlipGhost();
+    if (userSettings.reducedMotion) return;
+    if (!playerCover || !fpArtBox || !fullPlayer) return;
+    const imgSrc = playerCover.getAttribute('src') || '';
+    if (!imgSrc || playerCover.style.visibility === 'hidden') return;
+
+    const miniRect = playerCover.getBoundingClientRect();
+    if (miniRect.width < 10 || miniRect.height < 10) return;
+
+    const fpRect = fullPlayer.getBoundingClientRect();
+    const rawArtRect = fpArtBox.getBoundingClientRect();
+    if (rawArtRect.width < 20 || rawArtRect.height < 20) return;
+
+    const isOpening = direction === 'open';
+    // При открытии fullPlayer смещён вниз на fpRect.top — вычитаем, чтобы получить точные финальные координаты без reflow
+    const artRect = isOpening
+        ? {
+            left: rawArtRect.left,
+            top: rawArtRect.top - fpRect.top,
+            width: rawArtRect.width,
+            height: rawArtRect.height,
+        }
+        : rawArtRect;
+
+    const fromRect = isOpening ? miniRect : artRect;
+    const toRect = isOpening ? artRect : miniRect;
+    const isVinyl = userSettings.coverStyle === 'vinyl';
+    const startRadius = isOpening ? '10px' : (isVinyl ? '50%' : '18px');
+    const endRadius = isOpening ? (isVinyl ? '50%' : '18px') : '10px';
+    const durationMs = isOpening ? 420 : 340;
+
+    const ghost = document.createElement('div');
+    ghost.className = 'fp-flip-ghost';
+    ghost.style.left = `${fromRect.left}px`;
+    ghost.style.top = `${fromRect.top}px`;
+    ghost.style.width = `${fromRect.width}px`;
+    ghost.style.height = `${fromRect.height}px`;
+    ghost.style.borderRadius = startRadius;
+    ghost.style.transitionDuration = `${durationMs}ms`;
+
+    const ghostImg = document.createElement('img');
+    ghostImg.src = imgSrc;
+    ghostImg.alt = '';
+    ghost.appendChild(ghostImg);
+    document.body.appendChild(ghost);
+    fpFlipGhostEl = ghost;
+
+    fpArtBox.classList.add('flip-hidden');
+    playerCover.classList.add('flip-hidden');
+
+    const dx = (toRect.left + toRect.width / 2) - (fromRect.left + fromRect.width / 2);
+    const dy = (toRect.top + toRect.height / 2) - (fromRect.top + fromRect.height / 2);
+    const sx = toRect.width / fromRect.width;
+    const sy = toRect.height / fromRect.height;
+
+    requestAnimationFrame(() => {
+        if (fpFlipGhostEl !== ghost) return;
+        ghost.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+        ghost.style.borderRadius = endRadius;
+    });
+
+    fpFlipCleanupTimer = setTimeout(() => {
+        if (fpFlipGhostEl === ghost) {
+            cleanupCoverFlipGhost();
+        }
+    }, durationMs + 30);
+}
 
 function openFullPlayer() {
     if (!currentFileId || isFullPlayerOpen) return;
@@ -1603,9 +1689,10 @@ function openFullPlayer() {
         fpOpenTimer = null;
     }
 
-    // Запускаем чистый GPU-переход на следующем кадре без синхронного reflow
+    // Запускаем FLIP-полёт обложки и чистый GPU-выезд на следующем кадре
     fullPlayer.style.transform = '';
     fullPlayer.setAttribute('aria-hidden', 'false');
+    runCoverFlipTransition('open');
     applyTelegramTheme();
     requestAnimationFrame(() => {
         fullPlayer.classList.add('open');
@@ -1624,11 +1711,18 @@ function openFullPlayer() {
 
 function closeFullPlayer() {
     if (!isFullPlayerOpen) return;
+    const wasDraggedDown = fullPlayer.classList.contains('dragging') || fullPlayer.getBoundingClientRect().top > 40;
     isFullPlayerOpen = false;
     syncAmbientRuntime();
     if (fpOpenTimer) {
         clearTimeout(fpOpenTimer);
         fpOpenTimer = null;
+    }
+
+    if (!wasDraggedDown) {
+        runCoverFlipTransition('close');
+    } else {
+        cleanupCoverFlipGhost();
     }
 
     document.body.classList.remove('fp-open');

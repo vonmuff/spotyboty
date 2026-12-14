@@ -3840,3 +3840,353 @@ body.reduced-motion .discover-card-enter {
     min-height: 46px;
     padding: 10px 14px;
 }
+
+
+/* ===== Clean 2x2 Grid View & Compact Floating Dock + Mini-Player ===== */
+body.view-bento-grid .track-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 8px 14px 16px;
+    max-width: 780px;
+    margin: 0 auto;
+}
+
+body.view-bento-grid .track-list .empty-state {
+    grid-column: 1 / -1;
+}
+
+body.view-bento-grid .track-swipe-wrap {
+    margin-bottom: 0;
+    border-radius: 16px;
+    overflow: hidden;
+}
+
+body.view-bento-grid .track-item {
+    height: 100%;
+    margin: 0;
+    padding: 9px;
+    border-radius: 16px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    position: relative;
+}
+
+body.view-bento-grid .track-item.active {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg-card));
+}
+
+body.view-bento-grid .track-item .cover-wrapper {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    border-radius: 11px;
+    margin-right: 0;
+}
+
+body.view-bento-grid .track-item .track-info {
+    padding: 0 2px;
+    min-width: 0;
+}
+
+body.view-bento-grid .track-item .track-title {
+    font-size: 13px;
+    line-height: 1.25;
+}
+
+body.view-bento-grid .track-item .track-artist {
+    font-size: 11px;
+    margin-top: 2px;
+}
+
+body.view-bento-grid .track-item .track-actions {
+    position: absolute;
+    top: 13px;
+    right: 13px;
+    gap: 4px;
+    opacity: 0.92;
+}
+
+body.view-bento-grid .track-item .track-actions .icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(15, 15, 22, 0.6);
+    color: #fff;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+/* Floating Pill Mini-Player */
+.player-bar {
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-width: 760px;
+    margin: 0 auto;
+    border-radius: 20px;
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 12px 32px var(--bar-shadow);
+    transform: translateY(calc(100% + 24px));
+}
+
+.player-bar.visible {
+    transform: translateY(0);
+}
+
+
+/* ===== Adaptive Cover Glow & Seamless Telegram Header Blend ===== */
+body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 360px;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0;
+    background:
+        radial-gradient(ellipse 85% 65% at 18% 0%, rgba(var(--track-glow-1, 116, 212, 167), 0.22) 0%, transparent 72%),
+        radial-gradient(ellipse 75% 60% at 85% 8%, rgba(var(--track-glow-2, 137, 180, 250), 0.16) 0%, transparent 70%);
+    transition: opacity 0.65s ease;
+}
+
+body.has-track-glow::before {
+    opacity: 1;
+}
+
+:root[data-theme="light"] body::before {
+    background:
+        radial-gradient(ellipse 85% 65% at 18% 0%, rgba(var(--track-glow-1, 116, 212, 167), 0.13) 0%, transparent 72%),
+        radial-gradient(ellipse 75% 60% at 85% 8%, rgba(var(--track-glow-2, 137, 180, 250), 0.10) 0%, transparent 70%);
+}
+
+body.has-track-glow .header {
+    background: color-mix(in srgb, var(--bg-main) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(1.3);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+}
+
+
+/* ===== FLIP Shared-Element Cover Transition (Mini-Player <-> Fullscreen) ===== */
+.fp-flip-ghost {
+    position: fixed;
+    z-index: 65;
+    overflow: hidden;
+    pointer-events: none;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+    transform-origin: center center;
+    box-shadow: 0 22px 52px rgba(0, 0, 0, 0.52);
+    will-change: transform, border-radius;
+    transition-property: transform, border-radius;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fp-flip-ghost img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.fp-art-box.flip-hidden,
+.player-cover.flip-hidden {
+    opacity: 0 !important;
+    transition: none !important;
+}
+
+
+/* ===== Minimalist Editorial Sound Graph Intro ===== */
+.intro-stage {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: #0c0c0f;
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: calc(max(env(safe-area-inset-top, 16px), var(--tg-top-inset, 16px)) + 20px) 20px calc(env(safe-area-inset-bottom, 16px) + 28px);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0;
+    transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.intro-stage.open {
+    opacity: 1;
+}
+
+.intro-stage.leaving {
+    opacity: 0;
+    transform: scale(1.03);
+    pointer-events: none;
+}
+
+.intro-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.intro-top {
+    position: relative;
+    z-index: 3;
+    text-align: center;
+    pointer-events: none;
+}
+
+.intro-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.intro-graph-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.sg-node {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    pointer-events: auto;
+    will-change: transform;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.sg-node-circle {
+    position: relative;
+    width: var(--sg-size, 64px);
+    height: var(--sg-size, 64px);
+    border-radius: 50%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #17171c;
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    transition: transform 0.16s ease, border-color 0.2s ease;
+}
+
+.sg-node:active .sg-node-circle {
+    transform: scale(0.93);
+}
+
+.sg-node-center .sg-node-circle {
+    border: 2px solid rgba(255, 255, 255, 0.36);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65);
+}
+
+.sg-node-circle img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.sg-node-fallback {
+    font-size: 20px;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.sg-node-badge {
+    position: absolute;
+    bottom: 3px;
+    right: 3px;
+    min-width: 20px;
+    padding: 2px 5px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(12, 12, 15, 0.86);
+    color: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.sg-node-label {
+    max-width: 96px;
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.72);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sg-node-center .sg-node-label {
+    max-width: 136px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.sg-add-circle {
+    width: 84px;
+    height: 84px;
+    background: #17171c;
+    color: #ffffff;
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+}
+
+.sg-node-ghost {
+    pointer-events: none;
+}
+
+.sg-ghost-circle {
+    width: 42px;
+    height: 42px;
+    background: transparent;
+    border: 1px dashed rgba(255, 255, 255, 0.16);
+    box-shadow: none;
+}
+
+.intro-bottom {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.intro-hint {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    color: rgba(255, 255, 255, 0.42);
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.intro-hint.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
