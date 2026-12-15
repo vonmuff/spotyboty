@@ -3943,40 +3943,6 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
 }
 
 
-/* ===== Adaptive Cover Glow & Seamless Telegram Header Blend ===== */
-body::before {
-    content: '';
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 360px;
-    pointer-events: none;
-    z-index: -1;
-    opacity: 0;
-    background:
-        radial-gradient(ellipse 85% 65% at 18% 0%, rgba(var(--track-glow-1, 116, 212, 167), 0.22) 0%, transparent 72%),
-        radial-gradient(ellipse 75% 60% at 85% 8%, rgba(var(--track-glow-2, 137, 180, 250), 0.16) 0%, transparent 70%);
-    transition: opacity 0.65s ease;
-}
-
-body.has-track-glow::before {
-    opacity: 1;
-}
-
-:root[data-theme="light"] body::before {
-    background:
-        radial-gradient(ellipse 85% 65% at 18% 0%, rgba(var(--track-glow-1, 116, 212, 167), 0.13) 0%, transparent 72%),
-        radial-gradient(ellipse 75% 60% at 85% 8%, rgba(var(--track-glow-2, 137, 180, 250), 0.10) 0%, transparent 70%);
-}
-
-body.has-track-glow .header {
-    background: color-mix(in srgb, var(--bg-main) 72%, transparent);
-    backdrop-filter: blur(18px) saturate(1.3);
-    -webkit-backdrop-filter: blur(18px) saturate(1.3);
-}
-
-
 /* ===== Minimalist Editorial Sound Graph Intro ===== */
 .intro-stage {
     position: fixed;

@@ -36,15 +36,6 @@ function writeAmbientPaletteVars(palette) {
         if (fpBgEl) fpBgEl.style.setProperty(`--fp-c${i + 1}`, val);
         if (fpArtHaloEl) fpArtHaloEl.style.setProperty(`--fp-c${i + 1}`, val);
     }
-    const c1 = palette[0] || DEFAULT_AMBIENT_PALETTE[0];
-    const c2 = palette[1] || DEFAULT_AMBIENT_PALETTE[1];
-    window.activeTrackAmbientRgb = [c1[0], c1[1], c1[2]];
-    document.documentElement.style.setProperty('--track-glow-1', `${c1[0]}, ${c1[1]}, ${c1[2]}`);
-    document.documentElement.style.setProperty('--track-glow-2', `${c2[0]}, ${c2[1]}, ${c2[2]}`);
-    document.body.classList.add('has-track-glow');
-    if (typeof applyTelegramTheme === 'function') {
-        applyTelegramTheme(false);
-    }
 }
 
 function applyAmbientPalette(targetPalette, instant = false) {
