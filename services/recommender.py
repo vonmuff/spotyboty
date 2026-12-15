@@ -42,6 +42,11 @@ _RECOMMEND_CACHE_MAX_ENTRIES = 120
 _ARTIST_ID_CACHE: dict[str, tuple[float, Optional[tuple[int, str]]]] = {}
 _ARTIST_CACHE_TTL = 24 * 3600.0
 
+# Кэш топ-10 треков артиста: normalized_artist_name -> (expires_at, dict)
+_ARTIST_TOP_CACHE: dict[str, tuple[float, dict]] = {}
+_ARTIST_TOP_CACHE_TTL = 3600.0
+_ARTIST_TOP_CACHE_MAX = 150
+
 _PRIMARY_ARTIST_SPLIT_RE = re.compile(r"\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*", re.I)
 _NORM_RE = re.compile(r"[^\w\s]+", re.U)
 
@@ -565,3 +570,94 @@ async def get_recommendations_for_user(
         "items": items[:limit],
         "cached": False,
     }
+
+
+async def get_artist_top_tracks(artist_name: str, limit: int = 10) -> dict:
+    """
+    Возвращает профиль артиста и топ-10 его самых популярных треков через Deezer Public API.
+    """
+    primary = extract_primary_artist(artist_name)
+    key = normalize_key(primary)
+    if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
+        return {"artist": None, "items": []}
+
+    if find_blacklisted_artist(primary):
+        return {"artist": None, "items": [], "blocked": True}
+
+    now = time.monotonic()
+    cached = _ARTIST_TOP_CACHE.get(key)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    timeout = aiohttp.ClientTimeout(total=10, connect=4)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        search_data = await _deezer_get_json(session, "/search/artist", {"q": primary, "limit": 5})
+        artist_obj = None
+        if search_data:
+            for cand in search_data.get("data") or []:
+                if not isinstance(cand, dict) or not cand.get("id"):
+                    continue
+                if normalize_key(cand.get("name") or "") == key:
+                    artist_obj = cand
+                    break
+            if artist_obj is None:
+                items = [c for c in (search_data.get("data") or []) if isinstance(c, dict) and c.get("id")]
+                if items:
+                    artist_obj = items[0]
+
+        if not artist_obj:
+            return {"artist": None, "items": []}
+
+        artist_id = int(artist_obj["id"])
+        canonical_name = (artist_obj.get("name") or primary).strip()
+        if find_blacklisted_artist(canonical_name):
+            return {"artist": None, "items": [], "blocked": True}
+
+        top_raw = await _fetch_artist_top_tracks(session, artist_id, limit=max(1, min(limit, 20)))
+
+    tracks = []
+    for t in top_raw:
+        tid = t.get("id")
+        if not tid:
+            continue
+        performer = ((t.get("artist") or {}).get("name") or canonical_name).strip()
+        if find_blacklisted_artist(performer):
+            continue
+        album = t.get("album") or {}
+        dur_sec = int(t.get("duration") or 0)
+        cover_url = (
+            album.get("cover_xl")
+            or album.get("cover_big")
+            or album.get("cover_medium")
+            or album.get("cover")
+            or ""
+        )
+        thumb_url = album.get("cover_medium") or album.get("cover_big") or cover_url
+        tracks.append({
+            "id": str(tid),
+            "url": f"https://www.deezer.com/track/{tid}",
+            "source": "deezer",
+            "title": (t.get("title") or t.get("title_short") or "Untitled").strip(),
+            "performer": performer,
+            "duration_sec": dur_sec,
+            "duration": _format_duration(dur_sec),
+            "cover_url": cover_url,
+            "thumb_url": thumb_url,
+            "album": (album.get("title") or "").strip() or None,
+            "isrc": t.get("isrc"),
+        })
+
+    result = {
+        "artist": {
+            "id": artist_id,
+            "name": canonical_name,
+            "picture": artist_obj.get("picture_medium") or artist_obj.get("picture_big") or artist_obj.get("picture") or "",
+            "fans": int(artist_obj.get("nb_fan") or 0),
+        },
+        "items": tracks[:limit],
+    }
+
+    if len(_ARTIST_TOP_CACHE) >= _ARTIST_TOP_CACHE_MAX:
+        _ARTIST_TOP_CACHE.clear()
+    _ARTIST_TOP_CACHE[key] = (now + _ARTIST_TOP_CACHE_TTL, result)
+    return result
