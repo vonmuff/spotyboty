@@ -1596,150 +1596,18 @@ function refreshAllMarquees() {
 window.addEventListener('resize', refreshAllMarquees);
 
 let fpOpenTimer = null;
-let fpFlipGhostEl = null;
-let fpFlipCleanupTimer = null;
 
-function cleanupCoverFlipGhost(seamless = false) {
-    if (fpFlipCleanupTimer) {
-        clearTimeout(fpFlipCleanupTimer);
-        fpFlipCleanupTimer = null;
-    }
-    const ghostToRemove = fpFlipGhostEl;
-    fpFlipGhostEl = null;
-
-    if (seamless && ghostToRemove) {
-        // Сначала мгновенно показываем реальную обложку ПОД ghost (без opacity-transition),
-        // и только на следующем кадре убираем ghost — стык 100% без мигания
-        if (fpArtBox) {
-            fpArtBox.style.transition = 'none';
-            fpArtBox.classList.remove('flip-hidden');
-        }
-        if (playerCover) {
-            playerCover.style.transition = 'none';
-            playerCover.classList.remove('flip-hidden');
-        }
-        requestAnimationFrame(() => {
-            ghostToRemove.remove();
-            requestAnimationFrame(() => {
-                if (fpArtBox) fpArtBox.style.transition = '';
-                if (playerCover) playerCover.style.transition = '';
-            });
-        });
-        return;
-    }
-
-    if (ghostToRemove) ghostToRemove.remove();
-    if (fpArtBox) {
-        fpArtBox.style.transition = '';
-        fpArtBox.classList.remove('flip-hidden');
-    }
-    if (playerCover) {
-        playerCover.style.transition = '';
-        playerCover.classList.remove('flip-hidden');
-    }
-}
-
-function getFullResCoverSrcForFlip() {
-    const a = document.getElementById('fpCoverA');
-    const b = document.getElementById('fpCoverB');
-    const active = [a, b].find(el => el && el.classList.contains('active') && el.getAttribute('src'));
-    if (active) return active.getAttribute('src');
-    const anyFp = [a, b].find(el => el && el.getAttribute('src'));
-    if (anyFp) return anyFp.getAttribute('src');
-    const raw = playerCover ? (playerCover.getAttribute('src') || '') : '';
-    return raw.replace(/([?&])w=\d+(&?)/, (_, sep, trail) => (trail ? sep : ''));
-}
-
-function runCoverFlipTransition(direction) {
-    cleanupCoverFlipGhost();
-    if (userSettings.reducedMotion) return;
-    if (!playerCover || !fpArtBox || !fullPlayer) return;
-    if (playerCover.style.visibility === 'hidden') return;
-    const imgSrc = getFullResCoverSrcForFlip();
-    if (!imgSrc) return;
-
-    const miniRect = playerCover.getBoundingClientRect();
-    if (miniRect.width < 10 || miniRect.height < 10) return;
-
-    const fpRect = fullPlayer.getBoundingClientRect();
-    const rawArtRect = fpArtBox.getBoundingClientRect();
-    if (rawArtRect.width < 20 || rawArtRect.height < 20) return;
-
-    const isOpening = direction === 'open';
-    const artRect = isOpening
-        ? {
-            left: rawArtRect.left,
-            top: rawArtRect.top - fpRect.top,
-            width: rawArtRect.width,
-            height: rawArtRect.height,
-        }
-        : rawArtRect;
-
-    const isVinyl = userSettings.coverStyle === 'vinyl';
-    const largeRadius = isVinyl ? '50%' : '18px';
-    const smallRadius = '10px';
-    const durationMs = isOpening ? 460 : 350;
-
-    // Всегда рендерим ghost в полном размере artRect (~320px), чтобы GPU не мылил/не пикселил текстуру при scale-up
-    const dx = (miniRect.left + miniRect.width / 2) - (artRect.left + artRect.width / 2);
-    const dy = (miniRect.top + miniRect.height / 2) - (artRect.top + artRect.height / 2);
-    const sx = miniRect.width / artRect.width;
-    const sy = miniRect.height / artRect.height;
-
-    const smallTransform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
-    const largeTransform = 'translate3d(0, 0, 0) scale(1, 1)';
-
-    const ghost = document.createElement('div');
-    ghost.className = 'fp-flip-ghost';
-    ghost.style.left = `${artRect.left}px`;
-    ghost.style.top = `${artRect.top}px`;
-    ghost.style.width = `${artRect.width}px`;
-    ghost.style.height = `${artRect.height}px`;
-    ghost.style.transition = 'none';
-    ghost.style.transform = isOpening ? smallTransform : largeTransform;
-    ghost.style.borderRadius = isOpening ? smallRadius : largeRadius;
-
-    const ghostImg = document.createElement('img');
-    ghostImg.src = imgSrc;
-    ghostImg.alt = '';
-    ghost.appendChild(ghostImg);
-    document.body.appendChild(ghost);
-    fpFlipGhostEl = ghost;
-
-    fpArtBox.classList.add('flip-hidden');
-    playerCover.classList.add('flip-hidden');
-
-    requestAnimationFrame(() => {
-        if (fpFlipGhostEl !== ghost) return;
-        ghost.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), border-radius ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-        ghost.style.transform = isOpening ? largeTransform : smallTransform;
-        ghost.style.borderRadius = isOpening ? largeRadius : smallRadius;
-    });
-
-    fpFlipCleanupTimer = setTimeout(() => {
-        if (fpFlipGhostEl === ghost) {
-            cleanupCoverFlipGhost(true);
-        }
-    }, durationMs + 16);
-}
-
-function openFullPlayer(options) {
+function openFullPlayer() {
     if (!currentFileId || isFullPlayerOpen) return;
-    const skipFlip = Boolean(options && options.skipFlip);
     isFullPlayerOpen = true;
     if (fpOpenTimer) {
         clearTimeout(fpOpenTimer);
         fpOpenTimer = null;
     }
 
-    // Запускаем FLIP-полёт обложки (при клике) и чистый GPU-выезд на следующем кадре
+    // Запускаем чистый GPU-переход на следующем кадре без синхронного reflow
     fullPlayer.style.transform = '';
     fullPlayer.setAttribute('aria-hidden', 'false');
-    if (!skipFlip) {
-        runCoverFlipTransition('open');
-    } else {
-        cleanupCoverFlipGhost();
-    }
     applyTelegramTheme();
     requestAnimationFrame(() => {
         fullPlayer.classList.add('open');
@@ -1758,18 +1626,11 @@ function openFullPlayer(options) {
 
 function closeFullPlayer() {
     if (!isFullPlayerOpen) return;
-    const wasDraggedDown = fullPlayer.classList.contains('dragging') || fullPlayer.getBoundingClientRect().top > 40;
     isFullPlayerOpen = false;
     syncAmbientRuntime();
     if (fpOpenTimer) {
         clearTimeout(fpOpenTimer);
         fpOpenTimer = null;
-    }
-
-    if (!wasDraggedDown) {
-        runCoverFlipTransition('close');
-    } else {
-        cleanupCoverFlipGhost();
     }
 
     document.body.classList.remove('fp-open');

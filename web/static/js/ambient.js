@@ -622,7 +622,7 @@ function endMiniPlayerSwipe() {
     const elapsed = Math.max(1, Date.now() - miniSwipeStartTime);
     const vy = miniSwipeDeltaY / elapsed;
     if (miniSwipeDeltaY > 36 || (miniSwipeDeltaY > 18 && vy > 0.35)) {
-        openFullPlayer({ skipFlip: true });
+        openFullPlayer();
     }
     miniSwipeDeltaY = 0;
 }
