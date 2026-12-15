@@ -23,20 +23,7 @@ function setPinchViewMode(nextMode) {
 
     const listEl = document.getElementById('trackList');
     const reduced = typeof userSettings !== 'undefined' && userSettings.reducedMotion;
-
-    // 1. Запоминаем текущие координаты видимых карточек для FLIP-перехода
-    const beforeRects = new Map();
-    if (listEl && !reduced) {
-        const vh = window.innerHeight;
-        listEl.querySelectorAll('.track-swipe-wrap').forEach((el) => {
-            const fid = el.dataset.fileId;
-            if (!fid) return;
-            const r = el.getBoundingClientRect();
-            if (r.bottom >= -120 && r.top <= vh + 120 && r.width > 0 && r.height > 0) {
-                beforeRects.set(fid, r);
-            }
-        });
-    }
+    const isZoomIn = nextMode === 'mosaic';
 
     hubViewMode = nextMode;
     try {
@@ -48,40 +35,44 @@ function setPinchViewMode(nextMode) {
         renderTracks({ animateEntrance: false });
     }
 
-    // 2. Анимируем перелёт каждой видимой карточки со старой позиции на новую
-    if (listEl && beforeRects.size > 0 && !reduced) {
-        const animated = [];
+    // Пропорциональная плавная анимация без искажения aspect-ratio обложек и текста
+    if (listEl && !reduced) {
+        const vh = window.innerHeight;
+        const visible = [];
         listEl.querySelectorAll('.track-swipe-wrap').forEach((el) => {
-            const oldR = beforeRects.get(el.dataset.fileId);
-            if (!oldR) return;
-            const newR = el.getBoundingClientRect();
-            if (newR.width <= 0 || newR.height <= 0) return;
-
-            const dx = oldR.left - newR.left;
-            const dy = oldR.top - newR.top;
-            const sx = oldR.width / newR.width;
-            const sy = oldR.height / newR.height;
-
-            el.style.transformOrigin = 'top left';
-            el.style.transition = 'none';
-            el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-            animated.push(el);
+            const r = el.getBoundingClientRect();
+            if (r.bottom >= -80 && r.top <= vh + 80) {
+                visible.push(el);
+            }
         });
 
-        if (animated.length) {
+        const startScale = isZoomIn ? 0.90 : 1.04;
+        const startY = isZoomIn ? 10 : -6;
+
+        visible.slice(0, 14).forEach((el, idx) => {
+            el.style.transition = 'none';
+            el.style.opacity = '0';
+            el.style.transform = `translate3d(0, ${startY}px, 0) scale(${startScale})`;
+            el.dataset.pinchDelay = String(Math.min(idx * 18, 160));
+        });
+
+        if (visible.length) {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
-                    for (const el of animated) {
-                        el.style.transition = 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)';
-                        el.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-                    }
+                    visible.slice(0, 14).forEach((el) => {
+                        const delay = Number(el.dataset.pinchDelay || 0);
+                        el.style.transition = `transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 0.22s ease ${delay}ms`;
+                        el.style.opacity = '1';
+                        el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+                    });
                     setTimeout(() => {
-                        for (const el of animated) {
+                        visible.slice(0, 14).forEach((el) => {
                             el.style.transition = '';
+                            el.style.opacity = '';
                             el.style.transform = '';
-                            el.style.transformOrigin = '';
-                        }
-                    }, 410);
+                            delete el.dataset.pinchDelay;
+                        });
+                    }, 480);
                 });
             });
         }
