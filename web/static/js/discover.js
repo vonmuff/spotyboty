@@ -18,6 +18,7 @@ let discoverDebounceTimer = null;
 let discoverSearchSeq = 0;
 let discoverItems = [];
 let discoverCollection = null;
+let discoverArtistMeta = null;
 let discoverActiveVibe = 'for_you';
 let discoverIsShowingRecs = false;
 // url -> { jobId, status: 'queued'|'running'|'done'|'error', stage, text, fileId, title, performer, pct }
@@ -195,6 +196,7 @@ function resetDiscoverSearchState() {
     discoverSearchSeq++;
     discoverItems = [];
     discoverCollection = null;
+    discoverArtistMeta = null;
     if (discoverInput) discoverInput.value = '';
     if (discoverClearBtn) discoverClearBtn.style.display = 'none';
     renderDiscoverResults();
@@ -337,6 +339,36 @@ function renderDiscoverResults() {
     }
 
     discoverResults.innerHTML = '';
+
+    if (discoverArtistMeta) {
+        const artCard = document.createElement('div');
+        artCard.className = 'discover-artist-card discover-card-enter';
+        const fansNum = Number(discoverArtistMeta.fans || 0);
+        const fansText = fansNum >= 1000000
+            ? `${(fansNum / 1000000).toFixed(1)}M fans`
+            : (fansNum >= 1000 ? `${Math.round(fansNum / 1000)}K fans` : '');
+        const subText = `Top ${discoverItems.length} tracks${fansText ? ' · ' + fansText : ''}`;
+        const picHtml = discoverArtistMeta.picture
+            ? `<img class="discover-artist-avatar" src="${escapeHtml(discoverArtistMeta.picture)}" alt="" loading="eager">`
+            : `<span class="discover-artist-avatar discover-artist-avatar-fb">${escapeHtml((discoverArtistMeta.name || 'A').charAt(0).toUpperCase())}</span>`;
+        artCard.innerHTML = `
+            ${picHtml}
+            <div class="discover-artist-info">
+                <div class="discover-artist-name">${escapeHtml(discoverArtistMeta.name || '')}</div>
+                <div class="discover-artist-sub">${escapeHtml(subText)}</div>
+            </div>
+            <button type="button" class="discover-artist-back" aria-label="Back to picks">Picks</button>
+        `;
+        const backBtn = artCard.querySelector('.discover-artist-back');
+        if (backBtn) {
+            backBtn.addEventListener('click', () => {
+                haptic('light');
+                discoverArtistMeta = null;
+                loadDiscoverRecommendations(discoverActiveVibe, false);
+            });
+        }
+        discoverResults.appendChild(artCard);
+    }
 
     if (discoverCollection) {
         const colCard = document.createElement('div');
@@ -606,16 +638,102 @@ async function handleDiscoverAction(item) {
 function syncDiscoverVibeBarVisibility() {
     if (!discoverVibeBar) return;
     const hasQuery = ((discoverInput?.value || '').trim().length >= 2);
-    discoverVibeBar.style.display = hasQuery ? 'none' : 'flex';
+    discoverVibeBar.style.display = (hasQuery || discoverArtistMeta) ? 'none' : 'flex';
     discoverVibeBar.querySelectorAll('[data-vibe]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.vibe === discoverActiveVibe);
     });
+}
+
+async function openArtistTopTracks(artistName) {
+    const cleanName = String(artistName || '').trim();
+    if (!cleanName || cleanName === '—' || cleanName.toLowerCase() === 'spotify') return;
+
+    if (typeof isFullPlayerOpen !== 'undefined' && isFullPlayerOpen && typeof closeFullPlayer === 'function') {
+        closeFullPlayer();
+    }
+    if (typeof isStatsOpen !== 'undefined' && isStatsOpen && typeof closeStats === 'function') {
+        closeStats();
+    }
+
+    if (!isDiscoverOpen && discoverBackdrop) {
+        isDiscoverOpen = true;
+        updateDiscoverTargetHint();
+        if (discoverSheet) {
+            discoverSheet.style.transform = '';
+            discoverSheet.classList.remove('dragging');
+        }
+        document.body.classList.add('settings-open');
+        discoverBackdrop.classList.add('open');
+        discoverBackdrop.setAttribute('aria-hidden', 'false');
+        if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
+    }
+
+    if (discoverDebounceTimer) {
+        clearTimeout(discoverDebounceTimer);
+        discoverDebounceTimer = null;
+    }
+    if (discoverInput) discoverInput.value = '';
+    if (discoverClearBtn) discoverClearBtn.style.display = 'none';
+
+    discoverIsShowingRecs = false;
+    discoverCollection = null;
+    discoverArtistMeta = { name: cleanName, picture: '', fans: 0 };
+    syncDiscoverVibeBarVisibility();
+    haptic('light');
+
+    const seq = ++discoverSearchSeq;
+    if (discoverResults) {
+        discoverResults.innerHTML = `<div class="discover-empty">Loading top tracks for ${escapeHtml(cleanName)}...</div>`;
+    }
+
+    try {
+        const res = await fetch(`/api/discover/artist_top?name=${encodeURIComponent(cleanName)}`, {
+            headers: authHeaders(),
+            credentials: 'same-origin',
+        });
+        if (seq !== discoverSearchSeq) return;
+        if (!res.ok) {
+            discoverItems = [];
+            discoverArtistMeta = null;
+            discoverResults.innerHTML = '<div class="discover-empty">Could not load artist top tracks.</div>';
+            return;
+        }
+        const data = await res.json();
+        if (seq !== discoverSearchSeq) return;
+        if (data.error) {
+            discoverItems = [];
+            discoverArtistMeta = null;
+            discoverResults.innerHTML = `<div class="discover-empty">${escapeHtml(data.error)}</div>`;
+            return;
+        }
+        discoverArtistMeta = data.artist || { name: cleanName, picture: '', fans: 0 };
+        discoverItems = Array.isArray(data.results) ? data.results : [];
+        if (!discoverItems.length) {
+            discoverResults.innerHTML = `<div class="discover-empty">No top tracks found for ${escapeHtml(cleanName)}.</div>`;
+            return;
+        }
+        for (const item of discoverItems) {
+            if (item.active_job_id && !discoverJobStates.has(item.url)) {
+                discoverJobStates.set(item.url, { jobId: item.active_job_id, status: 'running', text: '⬇️ Downloading...' });
+                scheduleDiscoverStatusPoll();
+            }
+        }
+        renderDiscoverResults();
+    } catch (e) {
+        if (seq !== discoverSearchSeq) return;
+        discoverItems = [];
+        discoverArtistMeta = null;
+        if (discoverResults) {
+            discoverResults.innerHTML = '<div class="discover-empty">Cannot connect to server.</div>';
+        }
+    }
 }
 
 async function loadDiscoverRecommendations(vibe = discoverActiveVibe, refresh = false) {
     discoverActiveVibe = vibe || 'for_you';
     discoverIsShowingRecs = true;
     discoverCollection = null;
+    discoverArtistMeta = null;
     syncDiscoverVibeBarVisibility();
 
     const seq = ++discoverSearchSeq;
@@ -667,6 +785,7 @@ async function loadDiscoverRecommendations(vibe = discoverActiveVibe, refresh = 
 async function runDiscoverSearch(rawQuery) {
     const q = (rawQuery || '').trim();
     if (discoverClearBtn) discoverClearBtn.style.display = q ? 'inline-flex' : 'none';
+    if (q.length >= 2) discoverArtistMeta = null;
     syncDiscoverVibeBarVisibility();
     if (q.length < 2) {
         discoverItems = [];
@@ -858,6 +977,16 @@ if (discoverRecRefreshBtn) {
     discoverRecRefreshBtn.addEventListener('click', () => {
         haptic('light');
         loadDiscoverRecommendations(discoverActiveVibe, true);
+    });
+}
+
+if (typeof fpArtist !== 'undefined' && fpArtist) {
+    fpArtist.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = (fpArtist.textContent || '').trim();
+        if (name && name !== '—') {
+            openArtistTopTracks(name);
+        }
     });
 }
 
