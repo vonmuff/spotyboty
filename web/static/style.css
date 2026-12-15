@@ -3970,7 +3970,6 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
 .intro-stage.leaving {
     opacity: 0;
     transform: scale(1.03);
-    pointer-events: none;
 }
 
 .intro-canvas {

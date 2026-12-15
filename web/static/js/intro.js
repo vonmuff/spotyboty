@@ -277,6 +277,17 @@
         }
         if (typeof haptic === 'function') haptic('light');
         stageEl.classList.add('leaving');
+
+        // Блокируем мобильный ghost-click, чтобы тап по фону заставки не проваливался в трек под ней
+        const swallowGhostClick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+        };
+        window.addEventListener('click', swallowGhostClick, true);
+        setTimeout(() => {
+            window.removeEventListener('click', swallowGhostClick, true);
+        }, 420);
+
         if (typeof afterCb === 'function') {
             setTimeout(afterCb, 120);
         }
@@ -373,6 +384,7 @@
         const dt = performance.now() - pointerDownAt;
         swipeStartY = null;
         if (!pointerMoved && dt < 450) {
+            if (e.cancelable) e.preventDefault();
             dismissIntro();
         }
     });
