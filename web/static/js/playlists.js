@@ -1599,17 +1599,44 @@ let fpOpenTimer = null;
 let fpFlipGhostEl = null;
 let fpFlipCleanupTimer = null;
 
-function cleanupCoverFlipGhost() {
+function cleanupCoverFlipGhost(seamless = false) {
     if (fpFlipCleanupTimer) {
         clearTimeout(fpFlipCleanupTimer);
         fpFlipCleanupTimer = null;
     }
-    if (fpFlipGhostEl) {
-        fpFlipGhostEl.remove();
-        fpFlipGhostEl = null;
+    const ghostToRemove = fpFlipGhostEl;
+    fpFlipGhostEl = null;
+
+    if (seamless && ghostToRemove) {
+        // Сначала мгновенно показываем реальную обложку ПОД ghost (без opacity-transition),
+        // и только на следующем кадре убираем ghost — стык 100% без мигания
+        if (fpArtBox) {
+            fpArtBox.style.transition = 'none';
+            fpArtBox.classList.remove('flip-hidden');
+        }
+        if (playerCover) {
+            playerCover.style.transition = 'none';
+            playerCover.classList.remove('flip-hidden');
+        }
+        requestAnimationFrame(() => {
+            ghostToRemove.remove();
+            requestAnimationFrame(() => {
+                if (fpArtBox) fpArtBox.style.transition = '';
+                if (playerCover) playerCover.style.transition = '';
+            });
+        });
+        return;
     }
-    if (fpArtBox) fpArtBox.classList.remove('flip-hidden');
-    if (playerCover) playerCover.classList.remove('flip-hidden');
+
+    if (ghostToRemove) ghostToRemove.remove();
+    if (fpArtBox) {
+        fpArtBox.style.transition = '';
+        fpArtBox.classList.remove('flip-hidden');
+    }
+    if (playerCover) {
+        playerCover.style.transition = '';
+        playerCover.classList.remove('flip-hidden');
+    }
 }
 
 function getFullResCoverSrcForFlip() {
@@ -1651,7 +1678,7 @@ function runCoverFlipTransition(direction) {
     const isVinyl = userSettings.coverStyle === 'vinyl';
     const largeRadius = isVinyl ? '50%' : '18px';
     const smallRadius = '10px';
-    const durationMs = isOpening ? 420 : 340;
+    const durationMs = isOpening ? 460 : 350;
 
     // Всегда рендерим ghost в полном размере artRect (~320px), чтобы GPU не мылил/не пикселил текстуру при scale-up
     const dx = (miniRect.left + miniRect.width / 2) - (artRect.left + artRect.width / 2);
@@ -1691,9 +1718,9 @@ function runCoverFlipTransition(direction) {
 
     fpFlipCleanupTimer = setTimeout(() => {
         if (fpFlipGhostEl === ghost) {
-            cleanupCoverFlipGhost();
+            cleanupCoverFlipGhost(true);
         }
-    }, durationMs + 30);
+    }, durationMs + 16);
 }
 
 function openFullPlayer(options) {
