@@ -84,7 +84,7 @@ function renderStatsContent(data) {
                     ${data.top_artists.map((a, i) => {
                         const pct = Math.max(12, Math.round((a.plays / maxArtistPlays) * 100));
                         return `
-                            <div class="stats-artist-row">
+                            <div class="stats-artist-row clickable" data-stats-artist="${escapeHtml(a.performer)}">
                                 <div class="stats-artist-head">
                                     <span class="stats-artist-name">${i + 1}. ${escapeHtml(a.performer)}</span>
                                     <span class="stats-artist-count">${a.plays} ${a.plays === 1 ? 'play' : 'plays'}</span>
@@ -137,6 +137,15 @@ function renderStatsContent(data) {
         ${artistsHtml}
         ${tracksHtml}
     `;
+
+    statsBody.querySelectorAll('.stats-artist-row[data-stats-artist]').forEach((row) => {
+        row.addEventListener('click', () => {
+            const name = row.dataset.statsArtist;
+            if (name && typeof openArtistTopTracks === 'function') {
+                openArtistTopTracks(name);
+            }
+        });
+    });
 
     statsBody.querySelectorAll('.stats-track-row[data-in-lib="1"]').forEach((row) => {
         row.addEventListener('click', () => {

@@ -1254,7 +1254,7 @@ function renderTracks(options = {}) {
                 </div>
                 <div class="track-info">
                     <div class="track-title">${offlineBadgeHtml}${escapeHtml(track.title || track.name)}</div>
-                    <div class="track-artist">${escapeHtml(track.performer || 'Spotify')}</div>
+                    <div class="track-artist"><button type="button" class="track-artist-btn" data-action="artist">${escapeHtml(track.performer || 'Spotify')}</button></div>
                 </div>
                 <div class="track-actions">
                     <button class="icon-btn" aria-label="Send to chat" data-action="send">
@@ -1278,6 +1278,10 @@ function renderTracks(options = {}) {
             if (btn) {
                 e.stopPropagation();
                 const action = btn.dataset.action;
+                if (action === 'artist' && typeof openArtistTopTracks === 'function') {
+                    openArtistTopTracks(track.performer || '');
+                    return;
+                }
                 if (action === 'send') sendToChat(track.file_id);
                 if (action === 'delete') deleteTrack(track.file_id);
                 return;
