@@ -7,6 +7,8 @@ const discoverInput = document.getElementById('discoverInput');
 const discoverClearBtn = document.getElementById('discoverClearBtn');
 const discoverTargetHint = document.getElementById('discoverTargetHint');
 const discoverResults = document.getElementById('discoverResults');
+const discoverVibeBar = document.getElementById('discoverVibeBar');
+const discoverRecRefreshBtn = document.getElementById('discoverRecRefreshBtn');
 const downloadBanner = document.getElementById('downloadBanner');
 const downloadBannerFill = document.getElementById('downloadBannerFill');
 const downloadBannerPct = document.getElementById('downloadBannerPct');
@@ -16,6 +18,8 @@ let discoverDebounceTimer = null;
 let discoverSearchSeq = 0;
 let discoverItems = [];
 let discoverCollection = null;
+let discoverActiveVibe = 'for_you';
+let discoverIsShowingRecs = false;
 // url -> { jobId, status: 'queued'|'running'|'done'|'error', stage, text, fileId, title, performer, pct }
 const discoverJobStates = new Map();
 let discoverPollTimer = null;
@@ -213,6 +217,7 @@ function openDiscoverModal() {
     }
     haptic('light');
     if (typeof syncTelegramBackButton === 'function') syncTelegramBackButton();
+    loadDiscoverRecommendations(discoverActiveVibe, false);
 }
 
 function closeDiscoverModal() {
@@ -426,9 +431,13 @@ function renderDiscoverResults() {
         info.className = 'discover-info';
         const durPart = item.duration ? ` · ${item.duration}` : '';
         const cacheTag = item.cached ? ' · cached' : '';
+        const reasonHtml = item.reason
+            ? `<div class="discover-reason">${escapeHtml(item.reason)}</div>`
+            : '';
         info.innerHTML = `
             <div class="discover-title">${escapeHtml(item.title || 'Untitled')}</div>
             <div class="discover-sub">${escapeHtml(item.performer || 'Spotify')}${escapeHtml(durPart)}${cacheTag}</div>
+            ${reasonHtml}
         `;
 
         const meta = getDiscoverButtonMeta(item);
@@ -594,14 +603,77 @@ async function handleDiscoverAction(item) {
     }
 }
 
+function syncDiscoverVibeBarVisibility() {
+    if (!discoverVibeBar) return;
+    const hasQuery = ((discoverInput?.value || '').trim().length >= 2);
+    discoverVibeBar.style.display = hasQuery ? 'none' : 'flex';
+    discoverVibeBar.querySelectorAll('[data-vibe]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.vibe === discoverActiveVibe);
+    });
+}
+
+async function loadDiscoverRecommendations(vibe = discoverActiveVibe, refresh = false) {
+    discoverActiveVibe = vibe || 'for_you';
+    discoverIsShowingRecs = true;
+    discoverCollection = null;
+    syncDiscoverVibeBarVisibility();
+
+    const seq = ++discoverSearchSeq;
+    if (discoverRecRefreshBtn && refresh) {
+        discoverRecRefreshBtn.classList.add('spinning');
+    }
+    if (discoverResults) {
+        discoverResults.innerHTML = '<div class="discover-empty">Building picks for you...</div>';
+    }
+
+    try {
+        const qs = new URLSearchParams({ vibe: discoverActiveVibe });
+        if (refresh) qs.set('refresh', '1');
+        const res = await fetch(`/api/discover/recommend?${qs.toString()}`, {
+            headers: authHeaders(),
+            credentials: 'same-origin',
+        });
+        if (seq !== discoverSearchSeq) return;
+        if (!res.ok) {
+            discoverItems = [];
+            renderDiscoverResults();
+            return;
+        }
+        const data = await res.json();
+        if (seq !== discoverSearchSeq) return;
+        discoverItems = Array.isArray(data.results) ? data.results : [];
+        if (!discoverItems.length) {
+            if (discoverResults) {
+                discoverResults.innerHTML = '<div class="discover-empty">Add a few tracks first to unlock personalized picks, or search above.</div>';
+            }
+            return;
+        }
+        for (const item of discoverItems) {
+            if (item.active_job_id && !discoverJobStates.has(item.url)) {
+                discoverJobStates.set(item.url, { jobId: item.active_job_id, status: 'running', text: '⬇️ Downloading...' });
+                scheduleDiscoverStatusPoll();
+            }
+        }
+        renderDiscoverResults();
+    } catch (e) {
+        if (seq !== discoverSearchSeq) return;
+        discoverItems = [];
+        renderDiscoverResults();
+    } finally {
+        if (discoverRecRefreshBtn) discoverRecRefreshBtn.classList.remove('spinning');
+    }
+}
+
 async function runDiscoverSearch(rawQuery) {
     const q = (rawQuery || '').trim();
     if (discoverClearBtn) discoverClearBtn.style.display = q ? 'inline-flex' : 'none';
+    syncDiscoverVibeBarVisibility();
     if (q.length < 2) {
         discoverItems = [];
-        renderDiscoverResults();
+        loadDiscoverRecommendations(discoverActiveVibe, false);
         return;
     }
+    discoverIsShowingRecs = false;
 
     const seq = ++discoverSearchSeq;
     if (discoverResults) {
@@ -764,7 +836,28 @@ if (discoverClearBtn) {
         }
         discoverItems = [];
         discoverClearBtn.style.display = 'none';
-        renderDiscoverResults();
+        loadDiscoverRecommendations(discoverActiveVibe, false);
+    });
+}
+
+if (discoverVibeBar) {
+    discoverVibeBar.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-vibe]');
+        if (chip) {
+            const nextVibe = chip.dataset.vibe;
+            if (nextVibe && nextVibe !== discoverActiveVibe) {
+                haptic('light');
+                loadDiscoverRecommendations(nextVibe, false);
+            }
+            return;
+        }
+    });
+}
+
+if (discoverRecRefreshBtn) {
+    discoverRecRefreshBtn.addEventListener('click', () => {
+        haptic('light');
+        loadDiscoverRecommendations(discoverActiveVibe, true);
     });
 }
 

@@ -4116,3 +4116,72 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     opacity: 1;
     transform: translateY(0);
 }
+
+
+/* ===== Discover Recommendations Vibe Bar ===== */
+.discover-vibe-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.discover-vibe-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.discover-vibe-chip {
+    flex: 0 0 auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--surface-chip);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.discover-vibe-chip.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: transparent;
+}
+
+.discover-vibe-refresh {
+    flex: 0 0 auto;
+    margin-left: auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-chip);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.18s ease, transform 0.2s ease;
+}
+
+.discover-vibe-refresh.spinning svg {
+    animation: discoverRecSpin 0.75s linear infinite;
+}
+
+@keyframes discoverRecSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.discover-reason {
+    margin-top: 2px;
+    font-size: 11px;
+    color: color-mix(in srgb, var(--accent) 78%, var(--text-secondary) 22%);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
