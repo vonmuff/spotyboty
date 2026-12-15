@@ -38,6 +38,7 @@
     let nodes = [];
     let edges = []; // [0, idx] — только радиальные связи с центром
     let graphSignature = '';
+    let graphBuiltAt = 0;
 
     function resizeCanvas() {
         dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -66,9 +67,11 @@
         graphLayerEl.innerHTML = '';
         nodes = [];
         edges = [];
+        graphBuiltAt = performance.now();
 
         const minSide = Math.min(width, height);
         const orbitBase = Math.min(minSide * 0.34, 146);
+        const distPattern = [0.92, 1.1, 0.86, 1.12, 0.96, 1.05];
 
         if (kind === 'onboarding' || !items || !items.length) {
             if (subtitleEl) subtitleEl.textContent = 'SPOTYBOTY';
@@ -99,6 +102,7 @@
                 driftSpeed: 0.35,
                 driftAmp: 1.5,
                 phase: 0,
+                revealDelay: 40,
                 x: width * 0.5,
                 y: height * 0.49,
                 el: centerEl,
@@ -106,8 +110,8 @@
 
             const ghostCount = 5;
             for (let i = 0; i < ghostCount; i++) {
-                const angle = -Math.PI / 2 + (i * Math.PI * 2) / ghostCount;
-                const dist = orbitBase * (0.88 + (i % 2) * 0.16);
+                const angle = -Math.PI / 2 + 0.52 + (i * Math.PI * 2) / ghostCount + (i % 2 ? 0.12 : -0.09);
+                const dist = orbitBase * distPattern[i % distPattern.length];
                 const ghostEl = document.createElement('div');
                 ghostEl.className = 'sg-node sg-node-ghost';
                 ghostEl.innerHTML = `<span class="sg-node-circle sg-ghost-circle"></span>`;
@@ -120,6 +124,7 @@
                     driftSpeed: 0.3 + i * 0.05,
                     driftAmp: 2.5,
                     phase: i * 1.2,
+                    revealDelay: 150 + i * 100,
                     x: width * 0.5,
                     y: height * 0.49,
                     el: ghostEl,
@@ -140,35 +145,36 @@
         }
 
         const satellites = slice.length - 1;
+        // Смещаем базовый угол (~33°) + лёгкая органическая асимметрия, чтобы узлы не выстраивались в крест "+"
+        const angleOffset = satellites === 4 ? 0.62 : 0.48;
         slice.forEach((track, idx) => {
             const isCenter = idx === 0;
             const plays = Number(track.plays) || 0;
             const weight = kind === 'stats' && plays > 0 ? (plays / maxPlays) : (1 - idx * 0.1);
             const size = isCenter ? 92 : Math.round(54 + weight * 18);
+            const satIdx = idx - 1;
+            const jitter = satIdx % 2 === 0 ? 0.13 : -0.10;
             const angle = isCenter
                 ? 0
-                : (-Math.PI / 2 + ((idx - 1) * Math.PI * 2) / Math.max(1, satellites));
+                : (-Math.PI / 2 + angleOffset + (satIdx * Math.PI * 2) / Math.max(1, satellites) + jitter);
             const dist = isCenter
                 ? 0
-                : orbitBase * (satellites <= 3 ? 0.86 : (0.84 + (idx % 2) * 0.2));
+                : orbitBase * distPattern[satIdx % distPattern.length];
 
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = `sg-node ${isCenter ? 'sg-node-center' : ''}`;
             btn.style.setProperty('--sg-size', `${size}px`);
+            btn.style.opacity = '0';
             btn.setAttribute('aria-label', `Play ${track.title || 'track'}`);
 
             const coverSrc = track.cover_url ? `${track.cover_url}&w=256` : '';
-            const badgeHtml = kind === 'stats' && plays > 0
-                ? `<span class="sg-node-badge">${plays}</span>`
-                : '';
 
             btn.innerHTML = `
                 <span class="sg-node-circle">
                     ${coverSrc
                         ? `<img src="${coverSrc}" alt="" loading="eager">`
                         : `<span class="sg-node-fallback">♪</span>`}
-                    ${badgeHtml}
                 </span>
                 <span class="sg-node-label">${escapeHtml(track.title || track.name || 'Untitled')}</span>
             `;
@@ -194,6 +200,7 @@
                 driftSpeed: 0.28 + idx * 0.04,
                 driftAmp: isCenter ? 1.5 : 2.8,
                 phase: idx * 1.1,
+                revealDelay: isCenter ? 40 : 160 + satIdx * 115,
                 x: width * 0.5,
                 y: height * 0.49,
                 el: btn,
@@ -207,6 +214,7 @@
 
     function renderFrame(now) {
         const t = now * 0.001;
+        const elapsed = Math.max(0, now - graphBuiltAt);
         const cx = width * 0.5;
         const cy = height * 0.49;
 
@@ -216,28 +224,40 @@
         const expand = 1 + dismissPulse * 0.16;
 
         for (const n of nodes) {
+            const rawP = Math.max(0, Math.min(1, (elapsed - (n.revealDelay || 0)) / 420));
+            const eased = 1 - Math.pow(1 - rawP, 3);
+            const scale = 0.72 + 0.28 * eased;
+
             const a = n.baseAngle + Math.sin(t * 0.22 + n.phase) * 0.025;
             const d = n.baseDist * expand + Math.sin(t * n.driftSpeed + n.phase) * n.driftAmp;
             n.x = cx + Math.cos(a) * d;
             n.y = cy + Math.sin(a) * d;
             if (n.el) {
-                n.el.style.transform = `translate3d(${n.x.toFixed(1)}px, ${n.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+                n.el.style.opacity = eased.toFixed(3);
+                n.el.style.transform = `translate3d(${n.x.toFixed(1)}px, ${n.y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
             }
         }
 
-        // Чистые, тонкие радиальные линии 1px без неонового шума
+        // Чистые тонкие радиальные линии 1px, плавно вытягивающиеся к каждому узлу по очереди
         ctx.clearRect(0, 0, width, height);
         const fade = 1 - dismissPulse;
 
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.13 * fade).toFixed(3)})`;
         ctx.lineWidth = 1;
         for (const [ia, ib] of edges) {
             const a = nodes[ia];
             const b = nodes[ib];
             if (!a || !b) continue;
+            const lineStart = Math.max(0, (b.revealDelay || 0) - 70);
+            const lp = Math.max(0, Math.min(1, (elapsed - lineStart) / 360));
+            if (lp <= 0) continue;
+            const le = 1 - Math.pow(1 - lp, 3);
+            const ex = a.x + (b.x - a.x) * le;
+            const ey = a.y + (b.y - a.y) * le;
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.14 * le * fade).toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
+            ctx.lineTo(ex, ey);
             ctx.stroke();
         }
 
