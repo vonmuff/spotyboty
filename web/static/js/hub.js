@@ -183,33 +183,6 @@ function getTouchDistance(t1, t2) {
             setPinchViewMode('list');
         }
     }, { passive: false, capture: true });
-
-    // Фолбэк для WebKitGTK / Safari gesture-событий (тачпадный щипок без ctrl+wheel)
-    let gestureTriggered = false;
-    window.addEventListener('gesturestart', (e) => {
-        if (!canPinchTrackList()) return;
-        e.preventDefault();
-        gestureTriggered = false;
-    }, { passive: false });
-
-    window.addEventListener('gesturechange', (e) => {
-        if (!canPinchTrackList()) return;
-        e.preventDefault();
-        if (gestureTriggered || typeof e.scale !== 'number') return;
-        if (e.scale >= 1.18 && hubViewMode !== 'mosaic') {
-            gestureTriggered = true;
-            setPinchViewMode('mosaic');
-        } else if (e.scale <= 0.84 && hubViewMode !== 'list') {
-            gestureTriggered = true;
-            setPinchViewMode('list');
-        }
-    }, { passive: false });
-
-    window.addEventListener('gestureend', (e) => {
-        if (!canPinchTrackList()) return;
-        e.preventDefault();
-        gestureTriggered = false;
-    }, { passive: false });
 })();
 
 applyHubViewModeClass();
