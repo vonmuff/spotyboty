@@ -35,6 +35,7 @@ from services.downloader import (
     measure_loudness_lufs_sync,
     save_cover_to_cache,
 )
+from services.recommender import VALID_VIBES, get_recommendations_for_user
 from services.spotify import (
     inspect_spotify_collection_tracks_sync,
     inspect_spotify_metadata_sync,
@@ -52,6 +53,8 @@ discover_routes = web.RouteTableDef()
 MAX_DISCOVER_JOBS = 200
 _discover_jobs: dict[str, dict] = {}
 _active_user_urls: dict[tuple[int, str], str] = {}
+_recommend_refresh_cooldown: dict[int, float] = {}
+RECOMMEND_REFRESH_COOLDOWN_SEC = 8.0
 
 
 def _format_duration(sec: int) -> str:
@@ -493,6 +496,77 @@ async def discover_search(request: web.Request):
         return web.json_response({"collection": collection_meta, "results": results})
 
     return web.json_response({"results": results})
+
+
+@discover_routes.get("/api/discover/recommend")
+async def discover_recommend(request: web.Request):
+    """Персональные рекомендации на базе локального графового движка (без внешних LLM)."""
+    from web.server import _get_authenticated_user_id
+
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+
+    vibe = (request.query.get("vibe") or "for_you").strip().lower()
+    if vibe not in VALID_VIBES:
+        vibe = "for_you"
+
+    want_refresh = (request.query.get("refresh") or "").strip() in ("1", "true", "yes")
+    do_refresh = False
+    if want_refresh:
+        now = time.monotonic()
+        last_refresh = _recommend_refresh_cooldown.get(user_id, 0.0)
+        if now - last_refresh >= RECOMMEND_REFRESH_COOLDOWN_SEC:
+            _recommend_refresh_cooldown[user_id] = now
+            do_refresh = True
+
+    rec_data = await get_recommendations_for_user(
+        user_id=user_id,
+        vibe=vibe,
+        limit=10,
+        refresh=do_refresh,
+    )
+    raw_items = rec_data.get("items") or []
+
+    results = []
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute("SELECT file_id, in_all FROM playlist WHERE user_id = ?", (user_id,)) as cur:
+            pl_rows = await cur.fetchall()
+            user_file_ids = {row[0] for row in pl_rows}
+            user_all_file_ids = {row[0] for row in pl_rows if row[1]}
+
+        for item in raw_items:
+            if find_blacklisted_artist(item.get("performer", "")):
+                continue
+            full_title = f"{item['performer']} - {item['title']}"
+            cached_fid = await find_cached_track(conn, item["url"], full_title, exact_only=True)
+            active_job_id = _active_user_urls.get((user_id, item["url"]))
+            results.append({
+                "id": item["id"],
+                "url": item["url"],
+                "source": item.get("source", "deezer"),
+                "title": item["title"],
+                "performer": item["performer"],
+                "duration_sec": item.get("duration_sec", 0),
+                "duration": item.get("duration") or _format_duration(item.get("duration_sec", 0)),
+                "cover_url": item.get("cover_url") or "",
+                "thumb_url": item.get("thumb_url") or item.get("cover_url") or "",
+                "isrc": item.get("isrc"),
+                "album": item.get("album"),
+                "reason": item.get("reason") or "",
+                "cached": bool(cached_fid),
+                "file_id": cached_fid,
+                "in_playlist": bool(cached_fid and cached_fid in user_file_ids),
+                "in_all": bool(cached_fid and cached_fid in user_all_file_ids),
+                "active_job_id": active_job_id,
+            })
+
+    return web.json_response({
+        "vibe": vibe,
+        "cached": bool(rec_data.get("cached")),
+        "results": results,
+    })
 
 
 @discover_routes.post("/api/discover/download")
