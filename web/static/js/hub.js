@@ -34,6 +34,9 @@ function setPinchViewMode(nextMode) {
     if (typeof renderTracks === 'function') {
         renderTracks({ animateEntrance: false });
     }
+    if (typeof preloadAllTrackCovers === 'function' && typeof allTracks !== 'undefined') {
+        preloadAllTrackCovers(allTracks, nextMode === 'mosaic' ? 256 : 128);
+    }
 
     // Пропорциональная плавная анимация без искажения aspect-ratio обложек и текста
     if (listEl && !reduced) {

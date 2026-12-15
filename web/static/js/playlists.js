@@ -1038,6 +1038,7 @@ async function loadPlaylist() {
             filteredTracks = getSortedTracks(getTracksForActivePlaylist());
             renderTracks({ animateEntrance: !renderedFromSnapshot });
         }
+        preloadAllTrackCovers(allTracks);
         restoreLastTrackIfEnabled();
         startPlaylistLiveSync();
     } catch (err) {
@@ -1135,6 +1136,51 @@ function startPlaylistLiveSync() {
     } catch (e) {}
 }
 
+const preloadedCoverUrls = new Set();
+const preloadingCoverUrls = new Set();
+const coverPreloadQueue = [];
+let coverPreloadActive = 0;
+const COVER_PRELOAD_CONCURRENCY = 6;
+const COVER_PRELOAD_MAX = 300;
+
+function pumpCoverPreloadQueue() {
+    while (coverPreloadActive < COVER_PRELOAD_CONCURRENCY && coverPreloadQueue.length > 0) {
+        const url = coverPreloadQueue.shift();
+        if (!url || preloadedCoverUrls.has(url) || preloadingCoverUrls.has(url)) continue;
+        preloadingCoverUrls.add(url);
+        coverPreloadActive += 1;
+
+        const img = new Image();
+        img.decoding = 'async';
+        const done = (ok) => {
+            preloadingCoverUrls.delete(url);
+            if (ok) preloadedCoverUrls.add(url);
+            coverPreloadActive = Math.max(0, coverPreloadActive - 1);
+            pumpCoverPreloadQueue();
+        };
+        img.onload = () => done(true);
+        img.onerror = () => done(false);
+        img.src = url;
+    }
+}
+
+function preloadAllTrackCovers(tracks, forcedWidth = null) {
+    if (!Array.isArray(tracks) || !tracks.length || !navigator.onLine) return;
+    const isGrid = document.body.classList.contains('view-bento-grid');
+    const w = forcedWidth || (isGrid ? 256 : 128);
+    let queued = 0;
+
+    for (const t of tracks) {
+        if (queued >= COVER_PRELOAD_MAX) break;
+        if (!t || !t.cover_url) continue;
+        const url = `${t.cover_url}&w=${w}`;
+        if (preloadedCoverUrls.has(url) || preloadingCoverUrls.has(url)) continue;
+        coverPreloadQueue.push(url);
+        queued += 1;
+    }
+    pumpCoverPreloadQueue();
+}
+
 function renderTracks(options = {}) {
     const { animateEntrance = false, highlightFileId = null } = options;
     const activePl = getActiveCustomPlaylist();
@@ -1177,6 +1223,9 @@ function renderTracks(options = {}) {
 
         const thumbWidth = isMosaicView ? 256 : 128;
         const coverUrl = track.cover_url ? `${track.cover_url}&w=${thumbWidth}` : '';
+        const isCoverReady = Boolean(coverUrl && preloadedCoverUrls.has(coverUrl));
+        const imgLoadingAttr = (isCoverReady || idx < 16) ? 'eager' : 'lazy';
+        const imgDecodingAttr = isCoverReady ? 'sync' : 'async';
         const eqHtml = isCurrent
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';
@@ -1198,7 +1247,7 @@ function renderTracks(options = {}) {
             <div class="track-item ${isCurrent ? 'active' : ''} ${unavailableClass}" data-file-id="${escapeHtml(track.file_id)}">
                 ${dragHandleHtml}
                 <div class="cover-wrapper">
-                    <img src="${coverUrl}" alt="" loading="lazy"
+                    <img src="${coverUrl}" alt="" loading="${imgLoadingAttr}" decoding="${imgDecodingAttr}"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
                     <span class="cover-fallback" style="display:none;">🎵</span>
                     ${eqHtml}
