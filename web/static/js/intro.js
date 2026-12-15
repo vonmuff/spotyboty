@@ -59,9 +59,68 @@
         }, 2400);
     }
 
+    function isCoverUrlExpired(url) {
+        if (!url) return true;
+        try {
+            const parsed = new URL(url, window.location.origin);
+            const exp = Number(parsed.searchParams.get('exp') || 0);
+            if (exp > 0 && exp <= Math.floor(Date.now() / 1000) + 30) {
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function playIntroTrackSafely(targetFileId) {
+        if (!targetFileId || typeof playTrackById !== 'function') return;
+        if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.some(t => t.file_id === targetFileId)) {
+            playTrackById(targetFileId, true);
+            return;
+        }
+        // Если пользователь тапнул раньше, чем allTracks догрузился — ждём до 1.8 сек
+        let tries = 0;
+        const timer = setInterval(() => {
+            tries += 1;
+            if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.some(t => t.file_id === targetFileId)) {
+                clearInterval(timer);
+                playTrackById(targetFileId, true);
+            } else if (tries >= 18) {
+                clearInterval(timer);
+            }
+        }, 100);
+    }
+
     function buildGraphNodes(items, kind) {
         const sig = kind + ':' + (items || []).map(i => `${i.file_id || i.id}:${i.plays || 0}`).join(',');
-        if (sig === graphSignature) return;
+        if (sig === graphSignature) {
+            // Состав треков тот же — тихо обновим cover_url на месте (если в кэше были протухшие подписи)
+            if (Array.isArray(items) && items.length && nodes.length) {
+                items.slice(0, 7).forEach((track, idx) => {
+                    const node = nodes[idx];
+                    if (!node || !node.el || !track.cover_url) return;
+                    const freshSrc = `${track.cover_url}&w=256`;
+                    const circle = node.el.querySelector('.sg-node-circle');
+                    const fb = node.el.querySelector('.sg-node-fallback');
+                    let img = node.el.querySelector('.sg-node-circle img');
+                    if (!img && circle) {
+                        img = document.createElement('img');
+                        img.alt = '';
+                        img.loading = 'eager';
+                        img.onerror = function () {
+                            this.style.display = 'none';
+                            if (fb) fb.style.display = 'flex';
+                        };
+                        circle.insertBefore(img, circle.firstChild);
+                    }
+                    if (img && img.getAttribute('src') !== freshSrc) {
+                        img.style.display = 'block';
+                        if (fb) fb.style.display = 'none';
+                        img.src = freshSrc;
+                    }
+                });
+            }
+            return;
+        }
         graphSignature = sig;
 
         graphLayerEl.innerHTML = '';
@@ -168,12 +227,14 @@
             btn.style.opacity = '0';
             btn.setAttribute('aria-label', `Play ${track.title || 'track'}`);
 
-            const coverSrc = track.cover_url ? `${track.cover_url}&w=256` : '';
+            const coverSrc = (track.cover_url && !isCoverUrlExpired(track.cover_url))
+                ? `${track.cover_url}&w=256`
+                : '';
 
             btn.innerHTML = `
                 <span class="sg-node-circle">
                     ${coverSrc
-                        ? `<img src="${coverSrc}" alt="" loading="eager">`
+                        ? `<img src="${coverSrc}" alt="" loading="eager" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"><span class="sg-node-fallback" style="display:none;">♪</span>`
                         : `<span class="sg-node-fallback">♪</span>`}
                 </span>
                 <span class="sg-node-label">${escapeHtml(track.title || track.name || 'Untitled')}</span>
@@ -183,9 +244,7 @@
                 e.stopPropagation();
                 const targetFileId = track.file_id;
                 dismissIntro(() => {
-                    if (targetFileId && typeof playTrackByFileId === 'function') {
-                        playTrackByFileId(targetFileId);
-                    }
+                    playIntroTrackSafely(targetFileId);
                 });
             });
             btn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -313,28 +372,30 @@
     }
 
     async function hydrateGraphData() {
-        try {
-            const headers = typeof authHeaders === 'function' ? authHeaders() : {};
-            let topTracks = [];
+        if (navigator.onLine) {
+            try {
+                const headers = typeof authHeaders === 'function' ? authHeaders() : {};
+                let topTracks = [];
 
-            for (const period of ['30d', 'all']) {
-                const res = await fetch(`/api/stats?period=${period}`, { headers, credentials: 'same-origin' });
-                if (!res.ok) break;
-                const data = await res.json();
-                const inLib = (data.top_tracks || []).filter(t => t.in_library && t.file_id);
-                if (inLib.length >= 2) {
-                    topTracks = inLib;
-                    break;
+                for (const period of ['30d', 'all']) {
+                    const res = await fetch(`/api/stats?period=${period}`, { headers, credentials: 'same-origin' });
+                    if (!res.ok) break;
+                    const data = await res.json();
+                    const inLib = (data.top_tracks || []).filter(t => t.in_library && t.file_id);
+                    if (inLib.length >= 2) {
+                        topTracks = inLib;
+                        break;
+                    }
+                    if (inLib.length > topTracks.length) topTracks = inLib;
                 }
-                if (inLib.length > topTracks.length) topTracks = inLib;
-            }
 
-            if (topTracks.length >= 2) {
-                try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(topTracks.slice(0, 7))); } catch (e) {}
-                if (!dismissed) buildGraphNodes(topTracks, 'stats');
-                return;
-            }
-        } catch (e) {}
+                if (topTracks.length >= 2) {
+                    try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(topTracks.slice(0, 7))); } catch (e) {}
+                    if (!dismissed) buildGraphNodes(topTracks, 'stats');
+                    return;
+                }
+            } catch (e) {}
+        }
 
         const tryLibrary = () => {
             if (dismissed) return true;
