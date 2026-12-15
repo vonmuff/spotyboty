@@ -35,7 +35,7 @@ from services.downloader import (
     measure_loudness_lufs_sync,
     save_cover_to_cache,
 )
-from services.recommender import VALID_VIBES, get_recommendations_for_user
+from services.recommender import VALID_VIBES, get_artist_top_tracks, get_recommendations_for_user
 from services.spotify import (
     inspect_spotify_collection_tracks_sync,
     inspect_spotify_metadata_sync,
@@ -565,6 +565,63 @@ async def discover_recommend(request: web.Request):
     return web.json_response({
         "vibe": vibe,
         "cached": bool(rec_data.get("cached")),
+        "results": results,
+    })
+
+
+@discover_routes.get("/api/discover/artist_top")
+async def discover_artist_top(request: web.Request):
+    """Возвращает топ-10 самых популярных треков указанного исполнителя (Deezer Public API)."""
+    from web.server import _get_authenticated_user_id
+
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+
+    artist_name = (request.query.get("name") or "").strip()
+    if len(artist_name) < 1:
+        return web.json_response({"error": "Artist name required"}, status=400)
+
+    data = await get_artist_top_tracks(artist_name, limit=10)
+    if data.get("blocked"):
+        return web.json_response({"artist": None, "results": [], "error": "This artist is blocked."})
+
+    raw_items = data.get("items") or []
+    results = []
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute("SELECT file_id, in_all FROM playlist WHERE user_id = ?", (user_id,)) as cur:
+            pl_rows = await cur.fetchall()
+            user_file_ids = {row[0] for row in pl_rows}
+            user_all_file_ids = {row[0] for row in pl_rows if row[1]}
+
+        for item in raw_items:
+            if find_blacklisted_artist(item.get("performer", "")):
+                continue
+            full_title = f"{item['performer']} - {item['title']}"
+            cached_fid = await find_cached_track(conn, item["url"], full_title, exact_only=True)
+            active_job_id = _active_user_urls.get((user_id, item["url"]))
+            results.append({
+                "id": item["id"],
+                "url": item["url"],
+                "source": item.get("source", "deezer"),
+                "title": item["title"],
+                "performer": item["performer"],
+                "duration_sec": item.get("duration_sec", 0),
+                "duration": item.get("duration") or _format_duration(item.get("duration_sec", 0)),
+                "cover_url": item.get("cover_url") or "",
+                "thumb_url": item.get("thumb_url") or item.get("cover_url") or "",
+                "isrc": item.get("isrc"),
+                "album": item.get("album"),
+                "cached": bool(cached_fid),
+                "file_id": cached_fid,
+                "in_playlist": bool(cached_fid and cached_fid in user_file_ids),
+                "in_all": bool(cached_fid and cached_fid in user_all_file_ids),
+                "active_job_id": active_job_id,
+            })
+
+    return web.json_response({
+        "artist": data.get("artist"),
         "results": results,
     })
 
