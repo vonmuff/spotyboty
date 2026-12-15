@@ -1,0 +1,567 @@
+"""
+Локальный графовый рекомендательный движок SpotyBoty (без внешних LLM API).
+
+Пайплайн:
+1. Строит вкусовой профиль пользователя из `play_history` (с учётом давности и числа прослушиваний),
+   а при нехватке истории — из последних треков `playlist`.
+2. Параллельно (aiohttp + asyncio.gather) собирает граф похожих артистов и их топ-треков
+   через открытый Deezer Public API (`/search/artist` -> `/artist/{id}/related` -> `/artist/{id}/top`).
+3. Для режимов `chill` / `energy` / `discovery` дотягивает `bpm` и `release_date` с `/track/{id}`
+   для топ-кандидатов.
+4. Ранжирует кандидатов по пересечению графа (co-occurrence boost: артист, похожий сразу на
+   несколько любимых артистов пользователя, получает высокий приоритет), отсекает уже
+   скачанные треки и `blacklist.txt`, обеспечивает разнообразие (не более 2 треков одного артиста).
+"""
+
+import asyncio
+from datetime import datetime, timezone
+import logging
+import math
+import random
+import re
+import time
+from typing import Optional
+
+import aiohttp
+import aiosqlite
+
+from bot.config import DB_PATH
+from services.cache import find_blacklisted_artist
+
+logger = logging.getLogger(__name__)
+
+DEEZER_API_BASE = "https://api.deezer.com"
+VALID_VIBES = ("for_you", "chill", "energy", "discovery")
+
+# Кэш рекомендаций в памяти: (user_id, vibe) -> (expires_at_monotonic, list[dict])
+_RECOMMEND_CACHE: dict[tuple[int, str], tuple[float, list[dict]]] = {}
+_RECOMMEND_CACHE_TTL = 1800.0  # 30 минут
+_RECOMMEND_CACHE_MAX_ENTRIES = 120
+
+# Кэш соответствия имя артиста -> (deezer_artist_id, canonical_name)
+_ARTIST_ID_CACHE: dict[str, tuple[float, Optional[tuple[int, str]]]] = {}
+_ARTIST_CACHE_TTL = 24 * 3600.0
+
+_PRIMARY_ARTIST_SPLIT_RE = re.compile(r"\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*", re.I)
+_NORM_RE = re.compile(r"[^\w\s]+", re.U)
+
+
+def normalize_key(text: str) -> str:
+    """Нормализует название/исполнителя для дедупликации."""
+    cleaned = _NORM_RE.sub(" ", (text or "").lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def extract_primary_artist(performer: str) -> str:
+    """Выделяет основного исполнителя из строки вида 'Artist A, Artist B feat. C'."""
+    raw = (performer or "").strip()
+    if not raw:
+        return ""
+    part = _PRIMARY_ARTIST_SPLIT_RE.split(raw, maxsplit=1)[0].strip()
+    return part or raw
+
+
+def _format_duration(sec: int) -> str:
+    sec = max(0, int(sec or 0))
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def _parse_iso_age_days(iso_str: Optional[str], now_utc: datetime) -> float:
+    if not iso_str:
+        return 14.0
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0.0, (now_utc - dt).total_seconds() / 86400.0)
+    except Exception:
+        return 14.0
+
+
+async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]], set[str]]:
+    """
+    Возвращает:
+      - seed_artists: [(artist_name, weight), ...] (отсортировано по убыванию веса, до 6 артистов)
+      - owned_track_keys: set нормализованных ключей 'artist|title' всех треков в плейлисте пользователя
+    """
+    now_utc = datetime.now(timezone.utc)
+    artist_weights: dict[str, float] = {}
+    artist_display: dict[str, str] = {}
+    owned_keys: set[str] = set()
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+
+        # 1. Все треки пользователя (для фильтрации дублей и фолбэка при пустой истории)
+        async with conn.execute(
+            "SELECT title, performer FROM playlist WHERE user_id = ? ORDER BY rowid DESC LIMIT 500",
+            (user_id,),
+        ) as cur:
+            pl_rows = await cur.fetchall()
+
+        for title, performer in pl_rows:
+            p_norm = normalize_key(extract_primary_artist(performer or ""))
+            t_norm = normalize_key(title or "")
+            if p_norm and t_norm:
+                owned_keys.add(f"{p_norm}|{t_norm}")
+            if t_norm:
+                owned_keys.add(f"*|{t_norm}")
+
+        # 2. История прослушиваний с временным затуханием (half-life ~21 день)
+        async with conn.execute(
+            """
+            SELECT performer, listened_sec, played_at
+            FROM play_history
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT 300
+            """,
+            (user_id,),
+        ) as cur:
+            hist_rows = await cur.fetchall()
+
+        for performer, listened_sec, played_at in hist_rows:
+            primary = extract_primary_artist(performer or "")
+            key = normalize_key(primary)
+            if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
+                continue
+            if find_blacklisted_artist(primary):
+                continue
+            age_days = _parse_iso_age_days(played_at, now_utc)
+            recency = math.exp(-age_days / 30.0)
+            dur_factor = min(1.5, max(0.5, (listened_sec or 60) / 120.0))
+            artist_weights[key] = artist_weights.get(key, 0.0) + recency * dur_factor
+            artist_display.setdefault(key, primary)
+
+        # 3. Если истории мало (< 3 артистов) — дополняем артистами из библиотеки пользователя
+        if len(artist_weights) < 3:
+            for idx, (_title, performer) in enumerate(pl_rows[:80]):
+                primary = extract_primary_artist(performer or "")
+                key = normalize_key(primary)
+                if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
+                    continue
+                if find_blacklisted_artist(primary):
+                    continue
+                weight = 0.65 * math.exp(-idx / 40.0)
+                artist_weights[key] = artist_weights.get(key, 0.0) + weight
+                artist_display.setdefault(key, primary)
+
+    ranked = sorted(artist_weights.items(), key=lambda kv: kv[1], reverse=True)
+    seed_artists = [(artist_display[k], w) for k, w in ranked[:6]]
+    return seed_artists, owned_keys
+
+
+async def _deezer_get_json(session: aiohttp.ClientSession, path: str, params: Optional[dict] = None) -> Optional[dict]:
+    try:
+        async with session.get(f"{DEEZER_API_BASE}{path}", params=params) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+            if not isinstance(data, dict) or data.get("error"):
+                return None
+            return data
+    except Exception as e:
+        logger.debug("Deezer GET %s error: %s", path, e)
+        return None
+
+
+async def _resolve_deezer_artist_id(
+    session: aiohttp.ClientSession,
+    artist_name: str,
+) -> Optional[tuple[int, str]]:
+    key = normalize_key(artist_name)
+    now = time.monotonic()
+    cached = _ARTIST_ID_CACHE.get(key)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    data = await _deezer_get_json(session, "/search/artist", {"q": artist_name, "limit": 3})
+    result: Optional[tuple[int, str]] = None
+    if data:
+        items = data.get("data") or []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            cand_name = (item.get("name") or "").strip()
+            if normalize_key(cand_name) == key:
+                result = (int(item["id"]), cand_name)
+                break
+        if result is None and items and isinstance(items[0], dict) and items[0].get("id"):
+            result = (int(items[0]["id"]), (items[0].get("name") or artist_name).strip())
+
+    if len(_ARTIST_ID_CACHE) > 500:
+        _ARTIST_ID_CACHE.clear()
+    _ARTIST_ID_CACHE[key] = (now + _ARTIST_CACHE_TTL, result)
+    return result
+
+
+async def _fetch_related_artists(
+    session: aiohttp.ClientSession,
+    artist_id: int,
+    limit: int = 8,
+) -> list[dict]:
+    data = await _deezer_get_json(session, f"/artist/{artist_id}/related", {"limit": limit})
+    if not data:
+        return []
+    return [a for a in (data.get("data") or []) if isinstance(a, dict) and a.get("id")]
+
+
+async def _fetch_artist_top_tracks(
+    session: aiohttp.ClientSession,
+    artist_id: int,
+    limit: int = 6,
+) -> list[dict]:
+    data = await _deezer_get_json(session, f"/artist/{artist_id}/top", {"limit": limit})
+    if not data:
+        return []
+    return [t for t in (data.get("data") or []) if isinstance(t, dict) and t.get("id")]
+
+
+async def _enrich_track_audio_features(
+    session: aiohttp.ClientSession,
+    track_id: int,
+) -> tuple[float, str, Optional[str]]:
+    """Возвращает (bpm, release_date, isrc) с /track/{id}."""
+    data = await _deezer_get_json(session, f"/track/{track_id}")
+    if not data:
+        return 0.0, "", None
+    bpm = float(data.get("bpm") or 0.0)
+    release_date = str(data.get("release_date") or "")
+    isrc = data.get("isrc")
+    return bpm, release_date, isrc
+
+
+def _score_candidate(
+    base_graph_score: float,
+    vibe: str,
+    bpm: float,
+    rank: int,
+    release_date: str,
+    jitter: float,
+) -> float:
+    """Считает итоговый балл кандидата с учётом выбранного настроения (vibe)."""
+    score = base_graph_score
+    pop_norm = min(1.0, math.log10(max(10, rank)) / 6.0) if rank > 0 else 0.5
+
+    if vibe == "for_you":
+        score += pop_norm * 1.4
+    elif vibe == "chill":
+        if bpm > 0:
+            if 60 <= bpm <= 108:
+                score += 3.2
+            elif bpm <= 116:
+                score += 1.0
+            else:
+                score -= 2.2
+        score += pop_norm * 0.6
+    elif vibe == "energy":
+        if bpm > 0:
+            if bpm >= 118:
+                score += 3.4
+            elif bpm >= 110:
+                score += 1.0
+            else:
+                score -= 2.2
+        score += pop_norm * 0.8
+    elif vibe == "discovery":
+        # Меньше мейнстрима + бонус за свежие релизы
+        score += (1.0 - pop_norm) * 2.2
+        if release_date:
+            try:
+                year = int(release_date[:4])
+                cur_year = datetime.now(timezone.utc).year
+                if year >= cur_year - 1:
+                    score += 1.8
+                elif year >= cur_year - 3:
+                    score += 0.8
+            except ValueError:
+                pass
+
+    return score + jitter
+
+
+def _build_reason(
+    seed_sources: list[str],
+    vibe: str,
+    bpm: float,
+    release_date: str,
+) -> str:
+    unique_seeds = []
+    for s in seed_sources:
+        if s not in unique_seeds:
+            unique_seeds.append(s)
+    seeds_str = ", ".join(unique_seeds[:2])
+
+    if vibe == "energy" and bpm >= 115:
+        return f"{int(round(bpm))} BPM · similar to {seeds_str}" if seeds_str else f"High energy · {int(round(bpm))} BPM"
+    if vibe == "chill" and 55 <= bpm <= 112:
+        return f"Chill {int(round(bpm))} BPM · like {seeds_str}" if seeds_str else f"Chill · {int(round(bpm))} BPM"
+    if vibe == "discovery" and release_date and len(release_date) >= 4:
+        return f"{release_date[:4]} find · like {seeds_str}" if seeds_str else f"Fresh find · {release_date[:4]}"
+    if len(unique_seeds) >= 2:
+        return f"Matches {unique_seeds[0]} & {unique_seeds[1]}"
+    if seeds_str:
+        return f"Similar to {seeds_str}"
+    return "Recommended for you"
+
+
+def rank_and_select_candidates(
+    candidates: list[dict],
+    owned_keys: set[str],
+    vibe: str = "for_you",
+    limit: int = 10,
+    max_per_artist: int = 2,
+    rng: Optional[random.Random] = None,
+) -> list[dict]:
+    """
+    Чистая функция ранжирования и фильтрации (удобно покрывать юнит-тестами).
+    Убирает дубли из библиотеки, блэклист, ограничивает повторы артистов и формирует `reason`.
+    """
+    r = rng or random.Random()
+    seen_ids: set[str] = set()
+    seen_title_keys: set[str] = set()
+    scored: list[tuple[float, dict]] = []
+
+    for c in candidates:
+        tid = str(c.get("id") or "")
+        title = (c.get("title") or "").strip()
+        performer = (c.get("performer") or "").strip()
+        if not tid or not title or not performer:
+            continue
+        if tid in seen_ids:
+            continue
+        if find_blacklisted_artist(performer):
+            continue
+
+        p_norm = normalize_key(extract_primary_artist(performer))
+        t_norm = normalize_key(title)
+        pair_key = f"{p_norm}|{t_norm}"
+        if pair_key in owned_keys or f"*|{t_norm}" in owned_keys or pair_key in seen_title_keys:
+            continue
+
+        seen_ids.add(tid)
+        seen_title_keys.add(pair_key)
+
+        bpm = float(c.get("bpm") or 0.0)
+        rank = int(c.get("rank") or 0)
+        release_date = str(c.get("release_date") or "")
+        seed_sources = list(c.get("seed_sources") or [])
+        base_score = float(c.get("graph_score") or 1.0)
+
+        final_score = _score_candidate(
+            base_graph_score=base_score,
+            vibe=vibe,
+            bpm=bpm,
+            rank=rank,
+            release_date=release_date,
+            jitter=r.uniform(0.0, 0.35),
+        )
+        out = dict(c)
+        out["score"] = round(final_score, 3)
+        out["reason"] = _build_reason(seed_sources, vibe, bpm, release_date)
+        scored.append((final_score, out))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+
+    selected: list[dict] = []
+    artist_counts: dict[str, int] = {}
+    for _score, item in scored:
+        a_key = normalize_key(extract_primary_artist(item["performer"]))
+        if artist_counts.get(a_key, 0) >= max_per_artist:
+            continue
+        artist_counts[a_key] = artist_counts.get(a_key, 0) + 1
+        selected.append(item)
+        if len(selected) >= limit:
+            break
+
+    return selected
+
+
+async def get_recommendations_for_user(
+    user_id: int,
+    vibe: str = "for_you",
+    limit: int = 10,
+    refresh: bool = False,
+) -> dict:
+    """
+    Главная точка входа рекомендательного движка.
+    Возвращает:
+      {
+        "vibe": str,
+        "seed_artists": [str, ...],
+        "items": [ {id, url, source, title, performer, duration, duration_sec, cover_url, thumb_url, album, isrc, reason}, ... ],
+        "cached": bool,
+      }
+    """
+    if vibe not in VALID_VIBES:
+        vibe = "for_you"
+
+    cache_key = (user_id, vibe)
+    now = time.monotonic()
+    if not refresh:
+        cached = _RECOMMEND_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            return {
+                "vibe": vibe,
+                "items": cached[1][:limit],
+                "cached": True,
+            }
+
+    seed_artists, owned_keys = await _load_user_taste_profile(user_id)
+    if not seed_artists:
+        return {
+            "vibe": vibe,
+            "seed_artists": [],
+            "items": [],
+            "cached": False,
+        }
+
+    timeout = aiohttp.ClientTimeout(total=10, connect=4)
+    connector = aiohttp.TCPConnector(limit=12)
+    async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
+        # 1. Находим Deezer Artist ID для seed-артистов параллельно
+        resolved = await asyncio.gather(
+            *(_resolve_deezer_artist_id(session, name) for name, _w in seed_artists),
+            return_exceptions=True,
+        )
+
+        valid_seeds: list[tuple[int, str, float]] = []
+        seed_artist_ids: set[int] = set()
+        for (orig_name, weight), res in zip(seed_artists, resolved):
+            if isinstance(res, tuple) and res[0]:
+                aid, canonical = res
+                if aid not in seed_artist_ids:
+                    seed_artist_ids.add(aid)
+                    valid_seeds.append((aid, canonical or orig_name, weight))
+
+        if not valid_seeds:
+            return {
+                "vibe": vibe,
+                "seed_artists": [n for n, _ in seed_artists],
+                "items": [],
+                "cached": False,
+            }
+
+        # 2. Собираем related-артистов для каждого seed-артиста параллельно
+        related_lists = await asyncio.gather(
+            *(_fetch_related_artists(session, aid, limit=8) for aid, _name, _w in valid_seeds),
+            return_exceptions=True,
+        )
+
+        # Считаем графовый вес каждого похожего артиста (co-occurrence boost!)
+        related_graph: dict[int, dict] = {}
+        for (_seed_aid, seed_name, seed_w), rel_list in zip(valid_seeds, related_lists):
+            if not isinstance(rel_list, list):
+                continue
+            for pos, rel in enumerate(rel_list):
+                rid = int(rel["id"])
+                rname = (rel.get("name") or "").strip()
+                if not rname or find_blacklisted_artist(rname):
+                    continue
+                if rid in seed_artist_ids:
+                    continue
+                # Чем выше в related и чем сильнее seed, тем больше вклад; пересечение от 2+ сидов даёт буст
+                pos_decay = 1.0 / (1.0 + pos * 0.25)
+                contrib = math.log1p(seed_w) * pos_decay
+                entry = related_graph.get(rid)
+                if entry is None:
+                    related_graph[rid] = {
+                        "id": rid,
+                        "name": rname,
+                        "score": contrib,
+                        "seeds": [seed_name],
+                    }
+                else:
+                    entry["score"] += contrib + 1.6  # co-occurrence bonus!
+                    if seed_name not in entry["seeds"]:
+                        entry["seeds"].append(seed_name)
+
+        # Берём топ-10 похожих артистов (для discovery — чуть глубже, со смещением)
+        ranked_rel = sorted(related_graph.values(), key=lambda x: x["score"], reverse=True)
+        if vibe == "discovery" and len(ranked_rel) > 10:
+            target_artists = ranked_rel[3:13]
+        else:
+            target_artists = ranked_rel[:10]
+
+        if not target_artists:
+            return {
+                "vibe": vibe,
+                "seed_artists": [n for _, n, _ in valid_seeds],
+                "items": [],
+                "cached": False,
+            }
+
+        # 3. Параллельно забираем топ-треки выбранных похожих артистов
+        top_lists = await asyncio.gather(
+            *(_fetch_artist_top_tracks(session, a["id"], limit=5) for a in target_artists),
+            return_exceptions=True,
+        )
+
+        raw_candidates: list[dict] = []
+        for artist_info, tracks in zip(target_artists, top_lists):
+            if not isinstance(tracks, list):
+                continue
+            for t_idx, t in enumerate(tracks):
+                tid = t.get("id")
+                if not tid:
+                    continue
+                album = t.get("album") or {}
+                dur_sec = int(t.get("duration") or 0)
+                cover_url = (
+                    album.get("cover_xl")
+                    or album.get("cover_big")
+                    or album.get("cover_medium")
+                    or album.get("cover")
+                    or ""
+                )
+                thumb_url = album.get("cover_medium") or album.get("cover_big") or cover_url
+                raw_candidates.append({
+                    "id": str(tid),
+                    "url": f"https://www.deezer.com/track/{tid}",
+                    "source": "deezer",
+                    "title": (t.get("title") or t.get("title_short") or "Untitled").strip(),
+                    "performer": ((t.get("artist") or {}).get("name") or artist_info["name"]).strip(),
+                    "duration_sec": dur_sec,
+                    "duration": _format_duration(dur_sec),
+                    "cover_url": cover_url,
+                    "thumb_url": thumb_url,
+                    "album": (album.get("title") or "").strip() or None,
+                    "isrc": t.get("isrc"),
+                    "rank": int(t.get("rank") or 0),
+                    "bpm": 0.0,
+                    "release_date": "",
+                    "graph_score": artist_info["score"] * (1.0 - t_idx * 0.08),
+                    "seed_sources": artist_info["seeds"],
+                })
+
+        # 4. Для chill / energy / discovery дотягиваем BPM и release_date у топ-16 кандидатов
+        if vibe in ("chill", "energy", "discovery") and raw_candidates:
+            prelim = sorted(raw_candidates, key=lambda x: x["graph_score"], reverse=True)[:16]
+            details = await asyncio.gather(
+                *(_enrich_track_audio_features(session, int(c["id"])) for c in prelim),
+                return_exceptions=True,
+            )
+            for cand, det in zip(prelim, details):
+                if isinstance(det, tuple):
+                    cand["bpm"], cand["release_date"], isrc = det
+                    if isrc and not cand.get("isrc"):
+                        cand["isrc"] = isrc
+
+    items = rank_and_select_candidates(
+        candidates=raw_candidates,
+        owned_keys=owned_keys,
+        vibe=vibe,
+        limit=max(limit, 12),
+        max_per_artist=2,
+    )
+
+    if len(_RECOMMEND_CACHE) >= _RECOMMEND_CACHE_MAX_ENTRIES:
+        _RECOMMEND_CACHE.clear()
+    _RECOMMEND_CACHE[cache_key] = (now + _RECOMMEND_CACHE_TTL, items)
+
+    return {
+        "vibe": vibe,
+        "seed_artists": [n for _, n, _ in valid_seeds],
+        "items": items[:limit],
+        "cached": False,
+    }
