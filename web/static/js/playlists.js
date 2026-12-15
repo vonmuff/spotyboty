@@ -1612,12 +1612,24 @@ function cleanupCoverFlipGhost() {
     if (playerCover) playerCover.classList.remove('flip-hidden');
 }
 
+function getFullResCoverSrcForFlip() {
+    const a = document.getElementById('fpCoverA');
+    const b = document.getElementById('fpCoverB');
+    const active = [a, b].find(el => el && el.classList.contains('active') && el.getAttribute('src'));
+    if (active) return active.getAttribute('src');
+    const anyFp = [a, b].find(el => el && el.getAttribute('src'));
+    if (anyFp) return anyFp.getAttribute('src');
+    const raw = playerCover ? (playerCover.getAttribute('src') || '') : '';
+    return raw.replace(/([?&])w=\d+(&?)/, (_, sep, trail) => (trail ? sep : ''));
+}
+
 function runCoverFlipTransition(direction) {
     cleanupCoverFlipGhost();
     if (userSettings.reducedMotion) return;
     if (!playerCover || !fpArtBox || !fullPlayer) return;
-    const imgSrc = playerCover.getAttribute('src') || '';
-    if (!imgSrc || playerCover.style.visibility === 'hidden') return;
+    if (playerCover.style.visibility === 'hidden') return;
+    const imgSrc = getFullResCoverSrcForFlip();
+    if (!imgSrc) return;
 
     const miniRect = playerCover.getBoundingClientRect();
     if (miniRect.width < 10 || miniRect.height < 10) return;
@@ -1627,7 +1639,6 @@ function runCoverFlipTransition(direction) {
     if (rawArtRect.width < 20 || rawArtRect.height < 20) return;
 
     const isOpening = direction === 'open';
-    // При открытии fullPlayer смещён вниз на fpRect.top — вычитаем, чтобы получить точные финальные координаты без reflow
     const artRect = isOpening
         ? {
             left: rawArtRect.left,
@@ -1637,21 +1648,29 @@ function runCoverFlipTransition(direction) {
         }
         : rawArtRect;
 
-    const fromRect = isOpening ? miniRect : artRect;
-    const toRect = isOpening ? artRect : miniRect;
     const isVinyl = userSettings.coverStyle === 'vinyl';
-    const startRadius = isOpening ? '10px' : (isVinyl ? '50%' : '18px');
-    const endRadius = isOpening ? (isVinyl ? '50%' : '18px') : '10px';
+    const largeRadius = isVinyl ? '50%' : '18px';
+    const smallRadius = '10px';
     const durationMs = isOpening ? 420 : 340;
+
+    // Всегда рендерим ghost в полном размере artRect (~320px), чтобы GPU не мылил/не пикселил текстуру при scale-up
+    const dx = (miniRect.left + miniRect.width / 2) - (artRect.left + artRect.width / 2);
+    const dy = (miniRect.top + miniRect.height / 2) - (artRect.top + artRect.height / 2);
+    const sx = miniRect.width / artRect.width;
+    const sy = miniRect.height / artRect.height;
+
+    const smallTransform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    const largeTransform = 'translate3d(0, 0, 0) scale(1, 1)';
 
     const ghost = document.createElement('div');
     ghost.className = 'fp-flip-ghost';
-    ghost.style.left = `${fromRect.left}px`;
-    ghost.style.top = `${fromRect.top}px`;
-    ghost.style.width = `${fromRect.width}px`;
-    ghost.style.height = `${fromRect.height}px`;
-    ghost.style.borderRadius = startRadius;
-    ghost.style.transitionDuration = `${durationMs}ms`;
+    ghost.style.left = `${artRect.left}px`;
+    ghost.style.top = `${artRect.top}px`;
+    ghost.style.width = `${artRect.width}px`;
+    ghost.style.height = `${artRect.height}px`;
+    ghost.style.transition = 'none';
+    ghost.style.transform = isOpening ? smallTransform : largeTransform;
+    ghost.style.borderRadius = isOpening ? smallRadius : largeRadius;
 
     const ghostImg = document.createElement('img');
     ghostImg.src = imgSrc;
@@ -1663,15 +1682,11 @@ function runCoverFlipTransition(direction) {
     fpArtBox.classList.add('flip-hidden');
     playerCover.classList.add('flip-hidden');
 
-    const dx = (toRect.left + toRect.width / 2) - (fromRect.left + fromRect.width / 2);
-    const dy = (toRect.top + toRect.height / 2) - (fromRect.top + fromRect.height / 2);
-    const sx = toRect.width / fromRect.width;
-    const sy = toRect.height / fromRect.height;
-
     requestAnimationFrame(() => {
         if (fpFlipGhostEl !== ghost) return;
-        ghost.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
-        ghost.style.borderRadius = endRadius;
+        ghost.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), border-radius ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        ghost.style.transform = isOpening ? largeTransform : smallTransform;
+        ghost.style.borderRadius = isOpening ? largeRadius : smallRadius;
     });
 
     fpFlipCleanupTimer = setTimeout(() => {
@@ -1681,18 +1696,23 @@ function runCoverFlipTransition(direction) {
     }, durationMs + 30);
 }
 
-function openFullPlayer() {
+function openFullPlayer(options) {
     if (!currentFileId || isFullPlayerOpen) return;
+    const skipFlip = Boolean(options && options.skipFlip);
     isFullPlayerOpen = true;
     if (fpOpenTimer) {
         clearTimeout(fpOpenTimer);
         fpOpenTimer = null;
     }
 
-    // Запускаем FLIP-полёт обложки и чистый GPU-выезд на следующем кадре
+    // Запускаем FLIP-полёт обложки (при клике) и чистый GPU-выезд на следующем кадре
     fullPlayer.style.transform = '';
     fullPlayer.setAttribute('aria-hidden', 'false');
-    runCoverFlipTransition('open');
+    if (!skipFlip) {
+        runCoverFlipTransition('open');
+    } else {
+        cleanupCoverFlipGhost();
+    }
     applyTelegramTheme();
     requestAnimationFrame(() => {
         fullPlayer.classList.add('open');
