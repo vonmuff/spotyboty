@@ -110,6 +110,7 @@ function getTouchDistance(t1, t2) {
     let pinchTriggered = false;
     let wheelAccum = 0;
     let wheelResetTimer = null;
+    let pinchCooldownUntil = 0;
 
     function resetVisualScale() {
         listEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -167,21 +168,56 @@ function getTouchDistance(t1, t2) {
         }
     }, { passive: true });
 
-    // Поддержка щипка на трекпаде ноутбука / Ctrl+колесо мыши для удобного теста
-    listEl.addEventListener('wheel', (e) => {
+    // Поддержка щипка на тачпаде (Linux Telegram Desktop / Qt WebEngine / macOS / Ctrl+колесо)
+    // Вешаем на window в capture-фазе, чтобы перехватить зум WebView до того, как он приблизит страницу
+    window.addEventListener('wheel', (e) => {
         if (!e.ctrlKey || !canPinchTrackList()) return;
         e.preventDefault();
+
+        const now = performance.now();
+        if (now < pinchCooldownUntil) return;
+
         wheelAccum += e.deltaY;
         if (wheelResetTimer) clearTimeout(wheelResetTimer);
-        wheelResetTimer = setTimeout(() => { wheelAccum = 0; }, 220);
+        wheelResetTimer = setTimeout(() => { wheelAccum = 0; }, 360);
 
-        if (wheelAccum <= -28 && hubViewMode !== 'mosaic') {
+        // На Linux libinput deltaY при pinch часто мелкий (0.5..3), поэтому порог 12
+        if (wheelAccum <= -12 && hubViewMode !== 'mosaic') {
             wheelAccum = 0;
+            pinchCooldownUntil = now + 450;
             setPinchViewMode('mosaic');
-        } else if (wheelAccum >= 28 && hubViewMode !== 'list') {
+        } else if (wheelAccum >= 12 && hubViewMode !== 'list') {
             wheelAccum = 0;
+            pinchCooldownUntil = now + 450;
             setPinchViewMode('list');
         }
+    }, { passive: false, capture: true });
+
+    // Фолбэк для WebKitGTK / Safari gesture-событий (тачпадный щипок без ctrl+wheel)
+    let gestureTriggered = false;
+    window.addEventListener('gesturestart', (e) => {
+        if (!canPinchTrackList()) return;
+        e.preventDefault();
+        gestureTriggered = false;
+    }, { passive: false });
+
+    window.addEventListener('gesturechange', (e) => {
+        if (!canPinchTrackList()) return;
+        e.preventDefault();
+        if (gestureTriggered || typeof e.scale !== 'number') return;
+        if (e.scale >= 1.18 && hubViewMode !== 'mosaic') {
+            gestureTriggered = true;
+            setPinchViewMode('mosaic');
+        } else if (e.scale <= 0.84 && hubViewMode !== 'list') {
+            gestureTriggered = true;
+            setPinchViewMode('list');
+        }
+    }, { passive: false });
+
+    window.addEventListener('gestureend', (e) => {
+        if (!canPinchTrackList()) return;
+        e.preventDefault();
+        gestureTriggered = false;
     }, { passive: false });
 })();
 
