@@ -17,7 +17,13 @@ from bot.handlers.downloads import (
 )
 from services.cache import find_cached_track
 from services.downloader import get_ytmusic_client
-from services.spotify import normalize_query, parse_external_media_url, search_deezer_sync, search_spotify_sync
+from services.spotify import (
+    normalize_query,
+    parse_deezer_track_url,
+    parse_external_media_url,
+    search_deezer_sync,
+    search_spotify_sync,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -290,7 +296,11 @@ async def handle_music_request(message: types.Message):
         return
     clean_query = await normalize_query(query)
     ext_media = parse_external_media_url(clean_query)
-    cache_key = clean_query if ("spotify.com" in clean_query or ext_media) else clean_query.lower()
+    deezer_id = parse_deezer_track_url(clean_query)
+    if deezer_id:
+        clean_query = f"https://www.deezer.com/track/{deezer_id}"
+    is_direct_catalog_url = ("spotify.com" in clean_query) or bool(deezer_id)
+    cache_key = clean_query if (is_direct_catalog_url or ext_media) else clean_query.lower()
 
     await log_request(
         user_id=message.from_user.id,
@@ -311,7 +321,7 @@ async def handle_music_request(message: types.Message):
         )
         return
 
-    if "spotify.com" not in clean_query:
+    if not is_direct_catalog_url:
         results = await asyncio.to_thread(_search_tracks_with_fallback_sync, clean_query, SEARCH_PAGE_SIZE, 0)
 
         if results:
@@ -324,7 +334,7 @@ async def handle_music_request(message: types.Message):
             )
             return
 
-    status_text = "⏳ Качаю по ссылке..." if "spotify.com" in clean_query else f"🔍 Ищу и скачиваю: «{query}»..."
+    status_text = "⏳ Качаю по ссылке..." if is_direct_catalog_url else f"🔍 Ищу и скачиваю: «{query}»..."
     await process_and_send_download(
         target_message=message,
         user_id=message.from_user.id,
