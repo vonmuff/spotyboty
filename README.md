@@ -13,19 +13,22 @@ Self-hosted Telegram music bot, Mini App, and offline PWA. Runs in ~70 MB RAM ac
 ## What it does
 
 **Telegram Bot**
-- Search by query or paste links from Spotify (tracks, albums, playlists), YouTube, YouTube Music, and SoundCloud.
+- Search by query or paste links from Spotify (tracks, albums, playlists), Deezer, YouTube, YouTube Music, and SoundCloud.
+- Automatic metadata fallback chain (`Spotify API → Deezer Public API → YouTube Music`, plus Spotify Embed/oEmbed for playlists) so search and clean ID3/ISRC matching work even without Spotify API keys.
 - Cached tracks are served immediately; new downloads sync to the open player over WebSocket.
 - Artist blacklist (`lists/blacklist.txt`), daily SQLite WAL backups, `/server` status dashboard, and Telegram health alerts.
 
 **Mini App & Offline PWA**
+- Minimalist **Sound Graph** welcome screen built from listening stats — tap any node to start playing immediately, or swipe up to enter the library.
 - Fullscreen and mini player with 64-bar waveform seeking, 6-band Web Audio EQ, EBU R128 loudness normalization, playback speed, sleep timer, and smooth fades.
-- In-app search and Spotify playlist/album import with live progress.
-- Custom playlists, drag-and-drop ordering, themes/palettes, cover-driven ambient backgrounds, and Wrapped-style listening stats (7d / 30d / all time).
+- **Discover & Local Recommender:** in-app search, Spotify playlist/album import with live progress, and an autonomous graph-based recommender (no external LLM APIs) combining 2-hop Deezer related-artist graphs, YouTube Music track radio, BPM/recency scoring, and seen-track rotation (`For you · Chill · Energy · Fresh`).
+- **Clickable Artists:** tap any artist in the track list, fullscreen player, or stats to browse and download their Top 10 tracks.
+- Custom playlists, drag-and-drop ordering, pinch-to-zoom `List ↔ 2×2 Grid` view, background cover preloading, themes/palettes, cover-driven ambient backgrounds, and Wrapped-style listening stats (7d / 30d / all time).
 - Installable via `/app` as a standalone PWA with IndexedDB offline storage for tracks, covers, and library snapshots.
 
 **Jam Rooms**
 - Synchronized group listening over a single Phoenix WebSocket with presence, NTP clock offset sync, and smooth drift correction.
-- Host-only or open control modes with automatic host handoff and reconnect.
+- Host-only or open control modes with automatic host handoff, reconnect, and deep-link invites (`?startapp=room_<id>` and `/start room_<id>`).
 
 ## Architecture
 
@@ -45,19 +48,19 @@ flowchart LR
 
 | Service | Stack | Role |
 | :--- | :--- | :--- |
-| `spotyboty` (`:8080`) | Python 3.11, aiogram 3, aiohttp, yt-dlp + Node 22 | Bot handlers, REST API, Spotify/YTMusic search & downloads, PWA auth, backups, alerts. |
+| `spotyboty` (`:8080`) | Python 3.11, aiogram 3, aiohttp, yt-dlp + Node 22 | Bot handlers, REST API, Spotify/Deezer/YTMusic search & downloads, local graph recommender, PWA auth, backups, alerts. |
 | `media_go` (`:4100`) | Go 1.24 (`CGO_ENABLED=0`) | Streaming proxy with 2 GB disk LRU cache, `singleflight` deduplication, HTTP Range seeking, WebP cover thumbnails, and ffmpeg waveform/LUFS extraction. |
 | `rooms_elixir` (`:4000`) | Elixir, Phoenix Channels v2, Bandit | Persistent WebSocket for Jam rooms (`room:*`, one GenServer per room) and personal live events (`user:me`). |
 
-The frontend (`web/static/`) is zero-bundler vanilla JS split into 10 modules, a Service Worker (`sw.js`), and IndexedDB cache.
+The frontend (`web/static/`) is zero-bundler vanilla JS split into 12 modules, a Service Worker (`sw.js`), and IndexedDB cache.
 
 ## Repository layout
 
 ```text
 main.py             # Bot + aiohttp server entrypoint
 bot/                # aiogram handlers, config, SQLite schema, keyboards
-services/           # Downloader, Spotify/YTMusic, cover cache, backups, alerts
-web/                # REST API, discover endpoints, and static Mini App / PWA
+services/           # Downloader, Spotify/Deezer/YTMusic, graph recommender, cover cache, backups, alerts
+web/                # REST API, discover/recommend endpoints, and static Mini App / PWA
 media_go/           # Go streaming, cover thumbnail, and waveform service
 rooms_elixir/       # Elixir Phoenix Channels service for Jam rooms & live events
 tests/              # Python unit tests
@@ -74,6 +77,7 @@ BOT_TOKEN=your_telegram_bot_token
 ADMIN_ID=your_telegram_user_id
 STORAGE_CHAT_ID=optional_storage_channel_id
 
+# Optional — falls back to Deezer Public API + Spotify Embed/oEmbed + YTMusic if omitted
 SPOTIPY_CLIENT_ID=your_spotify_client_id
 SPOTIPY_CLIENT_SECRET=your_spotify_client_secret
 
