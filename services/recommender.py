@@ -45,6 +45,9 @@ _RECENTLY_SHOWN_TTL = 24 * 3600.0
 _RECENTLY_SHOWN_MAX_PER_USER = 120
 _RECENTLY_SHOWN_MAX_USERS = 200
 
+# Счётчик обновлений (↻) на пользователя — для плавного включения 2-го хопа графа
+_USER_REFRESH_DEPTH: dict[int, int] = {}
+
 # Кэш соответствия имя артиста -> (deezer_artist_id, canonical_name)
 _ARTIST_ID_CACHE: dict[str, tuple[float, Optional[tuple[int, str]]]] = {}
 _ARTIST_CACHE_TTL = 24 * 3600.0
@@ -635,6 +638,12 @@ async def get_recommendations_for_user(
     seed_artists = sample_seed_artists(seed_pool, k=6, diversify=refresh)
     recently_shown = _get_recently_shown_ids(user_id)
 
+    if refresh:
+        refresh_depth = (_USER_REFRESH_DEPTH.get(user_id, 0) + 1) % 6
+        _USER_REFRESH_DEPTH[user_id] = refresh_depth
+    else:
+        refresh_depth = _USER_REFRESH_DEPTH.get(user_id, 0)
+
     # Запускаем YTMusic Track Radio параллельно с Deezer Graph (1-2 случайных трека из профиля)
     radio_seeds: list[tuple[str, str]] = []
     if seed_tracks_pool:
@@ -643,6 +652,9 @@ async def get_recommendations_for_user(
     ytm_radio_task = asyncio.create_task(
         asyncio.wait_for(asyncio.to_thread(_fetch_ytmusic_radio_candidates_sync, radio_seeds, 10), timeout=5.5)
     ) if radio_seeds else None
+
+    raw_candidates: list[dict] = []
+    valid_seeds: list[tuple[int, str, float]] = []
 
     timeout = aiohttp.ClientTimeout(total=10, connect=4)
     connector = aiohttp.TCPConnector(limit=12)
@@ -653,7 +665,6 @@ async def get_recommendations_for_user(
             return_exceptions=True,
         )
 
-        valid_seeds: list[tuple[int, str, float]] = []
         seed_artist_ids: set[int] = set()
         for (orig_name, weight), res in zip(seed_artists, resolved):
             if isinstance(res, tuple) and res[0]:
@@ -662,135 +673,150 @@ async def get_recommendations_for_user(
                     seed_artist_ids.add(aid)
                     valid_seeds.append((aid, canonical or orig_name, weight))
 
-        if not valid_seeds:
-            return {
-                "vibe": vibe,
-                "seed_artists": [n for n, _ in seed_artists],
-                "items": [],
-                "cached": False,
-            }
-
-        # 2. Собираем related-артистов для каждого seed-артиста параллельно
-        related_lists = await asyncio.gather(
-            *(_fetch_related_artists(session, aid, limit=8) for aid, _name, _w in valid_seeds),
-            return_exceptions=True,
-        )
-
-        # Считаем графовый вес каждого похожего артиста (co-occurrence boost!)
-        related_graph: dict[int, dict] = {}
-        for (_seed_aid, seed_name, seed_w), rel_list in zip(valid_seeds, related_lists):
-            if not isinstance(rel_list, list):
-                continue
-            for pos, rel in enumerate(rel_list):
-                rid = int(rel["id"])
-                rname = (rel.get("name") or "").strip()
-                if not rname or find_blacklisted_artist(rname):
-                    continue
-                if rid in seed_artist_ids:
-                    continue
-                # Чем выше в related и чем сильнее seed, тем больше вклад; пересечение от 2+ сидов даёт буст
-                pos_decay = 1.0 / (1.0 + pos * 0.25)
-                contrib = math.log1p(seed_w) * pos_decay
-                entry = related_graph.get(rid)
-                if entry is None:
-                    related_graph[rid] = {
-                        "id": rid,
-                        "name": rname,
-                        "score": contrib,
-                        "seeds": [seed_name],
-                    }
-                else:
-                    entry["score"] += contrib + 1.6  # co-occurrence bonus!
-                    if seed_name not in entry["seeds"]:
-                        entry["seeds"].append(seed_name)
-
-        # Берём 10 похожих артистов: при refresh перемешиваем внутри топ-24 для свежести
-        ranked_rel = sorted(related_graph.values(), key=lambda x: x["score"], reverse=True)
-        if refresh and len(ranked_rel) > 10:
-            rel_pool = ranked_rel[:24]
-            sampled_rel: list[dict] = []
-            while len(sampled_rel) < 10 and rel_pool:
-                wts = [max(0.1, x["score"]) ** 0.7 for x in rel_pool]
-                pick = random.uniform(0.0, sum(wts))
-                acc = 0.0
-                c_idx = 0
-                for idx_r, wt in enumerate(wts):
-                    acc += wt
-                    if acc >= pick:
-                        c_idx = idx_r
-                        break
-                sampled_rel.append(rel_pool.pop(c_idx))
-            target_artists = sampled_rel
-        elif vibe == "discovery" and len(ranked_rel) > 10:
-            target_artists = ranked_rel[3:13]
-        else:
-            target_artists = ranked_rel[:10]
-
-        if not target_artists:
-            return {
-                "vibe": vibe,
-                "seed_artists": [n for _, n, _ in valid_seeds],
-                "items": [],
-                "cached": False,
-            }
-
-        # 3. Параллельно забираем до 15 топ-треков у каждого похожего артиста (глубже пул для ротации)
-        top_lists = await asyncio.gather(
-            *(_fetch_artist_top_tracks(session, a["id"], limit=15) for a in target_artists),
-            return_exceptions=True,
-        )
-
-        raw_candidates: list[dict] = []
-        for artist_info, tracks in zip(target_artists, top_lists):
-            if not isinstance(tracks, list):
-                continue
-            for t_idx, t in enumerate(tracks):
-                tid = t.get("id")
-                if not tid:
-                    continue
-                album = t.get("album") or {}
-                dur_sec = int(t.get("duration") or 0)
-                cover_url = (
-                    album.get("cover_xl")
-                    or album.get("cover_big")
-                    or album.get("cover_medium")
-                    or album.get("cover")
-                    or ""
-                )
-                thumb_url = album.get("cover_medium") or album.get("cover_big") or cover_url
-                raw_candidates.append({
-                    "id": str(tid),
-                    "url": f"https://www.deezer.com/track/{tid}",
-                    "source": "deezer",
-                    "title": (t.get("title") or t.get("title_short") or "Untitled").strip(),
-                    "performer": ((t.get("artist") or {}).get("name") or artist_info["name"]).strip(),
-                    "duration_sec": dur_sec,
-                    "duration": _format_duration(dur_sec),
-                    "cover_url": cover_url,
-                    "thumb_url": thumb_url,
-                    "album": (album.get("title") or "").strip() or None,
-                    "isrc": t.get("isrc"),
-                    "rank": int(t.get("rank") or 0),
-                    "bpm": 0.0,
-                    "release_date": "",
-                    "graph_score": artist_info["score"] * (1.0 - t_idx * 0.08),
-                    "seed_sources": artist_info["seeds"],
-                })
-
-        # 4. Для chill / energy / discovery дотягиваем BPM и release_date у топ-18 ещё не показанных кандидатов
-        if vibe in ("chill", "energy", "discovery") and raw_candidates:
-            fresh_pool = [c for c in raw_candidates if str(c["id"]) not in recently_shown]
-            pool_for_bpm = fresh_pool if len(fresh_pool) >= 8 else raw_candidates
-            prelim = sorted(pool_for_bpm, key=lambda x: x["graph_score"], reverse=True)[:18]
-            details = await asyncio.gather(
-                *(_enrich_track_audio_features(session, int(c["id"])) for c in prelim),
+        if valid_seeds:
+            # 2. Собираем related-артистов (1-й хоп) параллельно
+            related_lists = await asyncio.gather(
+                *(_fetch_related_artists(session, aid, limit=8) for aid, _name, _w in valid_seeds),
                 return_exceptions=True,
             )
-            for cand, det in zip(prelim, details):
-                if isinstance(det, tuple):
-                    cand["bpm"], cand["release_date"], isrc = det
-                    if isrc and not cand.get("isrc"):
-                        cand["isrc"] = isrc
+
+            # Считаем графовый вес каждого похожего артиста (co-occurrence boost!)
+            related_graph: dict[int, dict] = {}
+            for (_seed_aid, seed_name, seed_w), rel_list in zip(valid_seeds, related_lists):
+                if not isinstance(rel_list, list):
+                    continue
+                for pos, rel in enumerate(rel_list):
+                    rid = int(rel["id"])
+                    rname = (rel.get("name") or "").strip()
+                    if not rname or find_blacklisted_artist(rname):
+                        continue
+                    if rid in seed_artist_ids:
+                        continue
+                    pos_decay = 1.0 / (1.0 + pos * 0.25)
+                    contrib = math.log1p(seed_w) * pos_decay
+                    entry = related_graph.get(rid)
+                    if entry is None:
+                        related_graph[rid] = {
+                            "id": rid,
+                            "name": rname,
+                            "score": contrib,
+                            "seeds": [seed_name],
+                            "hop": 1,
+                        }
+                    else:
+                        entry["score"] += contrib + 1.6  # co-occurrence bonus!
+                        if seed_name not in entry["seeds"]:
+                            entry["seeds"].append(seed_name)
+
+            ranked_rel = sorted(related_graph.values(), key=lambda x: x["score"], reverse=True)
+
+            # 2b. Расширение до 2-го хопа графа (похожие на похожих) при повторных ↻ или в режиме discovery/Fresh
+            want_second_hop = (vibe == "discovery") or (refresh and refresh_depth >= 1)
+            if want_second_hop and ranked_rel:
+                hop1_bridges = random.sample(ranked_rel[:10], k=min(3, len(ranked_rel[:10])))
+                hop2_lists = await asyncio.gather(
+                    *(_fetch_related_artists(session, b["id"], limit=6) for b in hop1_bridges),
+                    return_exceptions=True,
+                )
+                for bridge, h2_list in zip(hop1_bridges, hop2_lists):
+                    if not isinstance(h2_list, list):
+                        continue
+                    for pos, rel in enumerate(h2_list):
+                        rid = int(rel["id"])
+                        rname = (rel.get("name") or "").strip()
+                        if not rname or rid in seed_artist_ids or rid in related_graph:
+                            continue
+                        if find_blacklisted_artist(rname):
+                            continue
+                        h2_score = bridge["score"] * 0.72 * (1.0 / (1.0 + pos * 0.22))
+                        related_graph[rid] = {
+                            "id": rid,
+                            "name": rname,
+                            "score": h2_score,
+                            "seeds": [bridge["name"]],
+                            "hop": 2,
+                        }
+                ranked_rel = sorted(related_graph.values(), key=lambda x: x["score"], reverse=True)
+
+            # Берём 10 похожих артистов: при refresh перемешиваем внутри топ-26 (включая 2-й хоп)
+            if refresh and len(ranked_rel) > 10:
+                rel_pool = ranked_rel[:26]
+                sampled_rel: list[dict] = []
+                while len(sampled_rel) < 10 and rel_pool:
+                    wts = [max(0.1, x["score"]) ** 0.7 for x in rel_pool]
+                    pick = random.uniform(0.0, sum(wts))
+                    acc = 0.0
+                    c_idx = 0
+                    for idx_r, wt in enumerate(wts):
+                        acc += wt
+                        if acc >= pick:
+                            c_idx = idx_r
+                            break
+                    sampled_rel.append(rel_pool.pop(c_idx))
+                target_artists = sampled_rel
+            elif vibe == "discovery" and len(ranked_rel) > 10:
+                hop2_only = [a for a in ranked_rel if a.get("hop") == 2]
+                target_artists = (hop2_only[:6] + ranked_rel[3:10])[:10]
+            else:
+                target_artists = ranked_rel[:10]
+
+            if target_artists:
+                # 3. Параллельно забираем до 15 топ-треков у каждого похожего артиста
+                top_lists = await asyncio.gather(
+                    *(_fetch_artist_top_tracks(session, a["id"], limit=15) for a in target_artists),
+                    return_exceptions=True,
+                )
+
+                for artist_info, tracks in zip(target_artists, top_lists):
+                    if not isinstance(tracks, list):
+                        continue
+                    for t_idx, t in enumerate(tracks):
+                        tid = t.get("id")
+                        if not tid:
+                            continue
+                        album = t.get("album") or {}
+                        dur_sec = int(t.get("duration") or 0)
+                        cover_url = (
+                            album.get("cover_xl")
+                            or album.get("cover_big")
+                            or album.get("cover_medium")
+                            or album.get("cover")
+                            or ""
+                        )
+                        thumb_url = album.get("cover_medium") or album.get("cover_big") or cover_url
+                        raw_candidates.append({
+                            "id": str(tid),
+                            "url": f"https://www.deezer.com/track/{tid}",
+                            "source": "deezer",
+                            "title": (t.get("title") or t.get("title_short") or "Untitled").strip(),
+                            "performer": ((t.get("artist") or {}).get("name") or artist_info["name"]).strip(),
+                            "duration_sec": dur_sec,
+                            "duration": _format_duration(dur_sec),
+                            "cover_url": cover_url,
+                            "thumb_url": thumb_url,
+                            "album": (album.get("title") or "").strip() or None,
+                            "isrc": t.get("isrc"),
+                            "rank": int(t.get("rank") or 0),
+                            "bpm": 0.0,
+                            "release_date": "",
+                            "graph_score": artist_info["score"] * (1.0 - t_idx * 0.08),
+                            "seed_sources": artist_info["seeds"],
+                        })
+
+                # 4. Для chill / energy / discovery дотягиваем BPM и release_date у топ-18 ещё не показанных кандидатов
+                if vibe in ("chill", "energy", "discovery") and raw_candidates:
+                    fresh_pool = [c for c in raw_candidates if str(c["id"]) not in recently_shown]
+                    pool_for_bpm = fresh_pool if len(fresh_pool) >= 8 else raw_candidates
+                    prelim = sorted(pool_for_bpm, key=lambda x: x["graph_score"], reverse=True)[:18]
+                    details = await asyncio.gather(
+                        *(_enrich_track_audio_features(session, int(c["id"])) for c in prelim),
+                        return_exceptions=True,
+                    )
+                    for cand, det in zip(prelim, details):
+                        if isinstance(det, tuple):
+                            cand["bpm"], cand["release_date"], isrc = det
+                            if isrc and not cand.get("isrc"):
+                                cand["isrc"] = isrc
 
     # Подмешиваем результаты YouTube Music Track Radio (если успели прийти за таймаут)
     if ytm_radio_task is not None:
