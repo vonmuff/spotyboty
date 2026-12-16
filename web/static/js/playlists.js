@@ -1297,11 +1297,32 @@ async function shareTrackByFileId(fileId) {
     const shareId = getTrackShareId(track);
     if (!shareId) return;
 
+    haptic('light');
+
+    // 1. Нативная отправка аудио-трека с кнопкой «Listen in SpotyBoty» (Telegram Bot API 8.0+ tg.shareMessage)
+    if (tg && typeof tg.shareMessage === 'function' && tg.initData) {
+        try {
+            const res = await fetch('/api/shared_track/prepare', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                credentials: 'same-origin',
+                body: JSON.stringify({ share_id: Number(shareId) }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.prepared_id) {
+                    tg.shareMessage(data.prepared_id);
+                    return;
+                }
+            }
+        } catch (e) {}
+    }
+
+    // 2. Фолбэк (старый Telegram / PWA в браузере): OpenGraph-ссылка с обложкой трека
     const shareLink = `${window.location.origin}/t/${shareId}`;
     const label = `🎧 ${track.performer || 'Spotify'} — ${track.title || track.name || 'Track'}`;
     const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareLink)}&text=${encodeURIComponent(label)}`;
 
-    haptic('light');
     if (tg && typeof tg.openTelegramLink === 'function' && tg.initData) {
         tg.openTelegramLink(tgShareUrl);
     } else if (navigator.share) {

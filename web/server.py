@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import aiosqlite
 from aiohttp import web, ClientSession, TCPConnector, WSMsgType
 from aiogram import Bot
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InlineQueryResultCachedAudio
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from mutagen.mp3 import MP3
 from mutagen.id3 import ID3, APIC
@@ -614,6 +615,69 @@ async def save_shared_track(request):
 
     notify_user_playlist_updated(user_id, action="added", file_id=file_id)
     return web.json_response({"ok": True, "file_id": file_id})
+
+
+@routes.post('/api/shared_track/prepare')
+async def prepare_shared_track_message(request):
+    """Готовит нативное Telegram аудио-сообщение с кнопкой 'Listen in SpotyBoty' для tg.shareMessage()."""
+    global _bot_username_cache
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+    if not bot_instance:
+        return web.json_response({'error': 'Bot unavailable'}, status=503)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({'error': 'Invalid JSON'}, status=400)
+
+    raw_id = str(body.get('share_id') or '').strip()
+    if not raw_id.isdigit():
+        return web.json_response({'error': 'Invalid share_id'}, status=400)
+    row_id = int(raw_id)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute(
+            "SELECT file_id FROM playlist WHERE rowid = ? LIMIT 1",
+            (row_id,),
+        ) as cur:
+            row = await cur.fetchone()
+    if not row or not row[0]:
+        return web.json_response({'error': 'Track not found'}, status=404)
+
+    file_id = row[0]
+    if _bot_username_cache is None:
+        try:
+            me = await bot_instance.get_me()
+            _bot_username_cache = me.username or ""
+        except Exception:
+            _bot_username_cache = ""
+
+    bot_user = (_bot_username_cache or "").strip()
+    tg_url = f"https://t.me/{bot_user}?startapp=track_{row_id}" if bot_user else f"{WEBAPP_URL}/t/{row_id}"
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎧 Listen in SpotyBoty", url=tg_url)]
+    ])
+    result = InlineQueryResultCachedAudio(
+        id=f"track_{row_id}_{int(time.time())}",
+        audio_file_id=file_id,
+        reply_markup=markup,
+    )
+
+    try:
+        prepared = await bot_instance.save_prepared_inline_message(
+            user_id=user_id,
+            result=result,
+            allow_user_chats=True,
+            allow_group_chats=True,
+            allow_channel_chats=True,
+        )
+        return web.json_response({"prepared_id": prepared.id})
+    except Exception as e:
+        logger.warning("save_prepared_inline_message failed (row_id=%s): %s", row_id, e)
+        return web.json_response({"error": "inline_prepare_failed"}, status=502)
 
 
 @routes.get('/t/{share_id}/cover.jpg')
