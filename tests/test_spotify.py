@@ -173,7 +173,7 @@ class SpotifyParsingAndFallbackTests(unittest.TestCase):
         mock_search_resp = MagicMock(status_code=200)
         mock_search_resp.json.return_value = fake_search
 
-        with patch.object(sp_mod.requests, "get", return_value=mock_search_resp):
+        with patch.object(sp_mod._deezer_http, "get", return_value=mock_search_resp):
             results = sp_mod.search_deezer_sync("Daft Punk Harder", limit=5, offset=0)
 
         self.assertEqual(len(results), 1)
@@ -199,7 +199,7 @@ class SpotifyParsingAndFallbackTests(unittest.TestCase):
         mock_track_resp = MagicMock(status_code=200)
         mock_track_resp.json.return_value = fake_track
 
-        with patch.object(sp_mod.requests, "get", return_value=mock_track_resp):
+        with patch.object(sp_mod._deezer_http, "get", return_value=mock_track_resp):
             meta = sp_mod.inspect_spotify_metadata_sync("https://www.deezer.com/track/3135556")
 
         self.assertIsNotNone(meta)

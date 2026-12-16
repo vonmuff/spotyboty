@@ -56,6 +56,12 @@ _active_user_urls: dict[tuple[int, str], str] = {}
 _recommend_refresh_cooldown: dict[int, float] = {}
 RECOMMEND_REFRESH_COOLDOWN_SEC = 2.5
 
+# Кэш текстового поиска в Discover (5 минут, до 200 запросов)
+_DISCOVER_SEARCH_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_DISCOVER_SEARCH_CACHE_TTL = 300.0
+_DISCOVER_SEARCH_CACHE_MAX = 200
+DISCOVER_SEARCH_LIMIT = 25
+
 
 def _format_duration(sec: int) -> str:
     sec = max(0, int(sec or 0))
@@ -381,31 +387,15 @@ async def discover_search(request: web.Request):
                 "album": meta.get("album"),
             })
     else:
-        sp_results = []
-        try:
-            # Spotify Dev Mode ограничивает limit максимум до 10
-            sp_results = await asyncio.to_thread(search_spotify_sync, clean_q, 10, 0)
-        except Exception as e:
-            logger.warning("Discover Spotify search failed for %r: %s", clean_q, e)
-
-        for item in sp_results:
-            raw_items.append({
-                "id": item["id"],
-                "url": item["url"],
-                "source": "spotify",
-                "title": item["title"],
-                "performer": item["performer"],
-                "duration_sec": item.get("duration_sec", 0),
-                "duration": item.get("duration") or _format_duration(item.get("duration_sec", 0)),
-                "cover_url": item.get("cover_url") or "",
-                "thumb_url": item.get("thumb_url") or item.get("cover_url") or "",
-                "isrc": item.get("isrc"),
-                "album": item.get("album"),
-            })
-
-        if not raw_items:
+        search_cache_key = clean_q.lower()
+        now_mono = time.monotonic()
+        cached_search = _DISCOVER_SEARCH_CACHE.get(search_cache_key)
+        if cached_search and cached_search[0] > now_mono:
+            raw_items = list(cached_search[1])
+        else:
+            # 1) Deezer Public API (keep-alive, до 25 треков за 1 быстрый запрос без Spotify Dev Mode лимита 10)
             try:
-                dz_results = await asyncio.to_thread(search_deezer_sync, clean_q, 10, 0)
+                dz_results = await asyncio.to_thread(search_deezer_sync, clean_q, DISCOVER_SEARCH_LIMIT, 0)
                 for item in dz_results:
                     raw_items.append({
                         "id": item["id"],
@@ -421,13 +411,40 @@ async def discover_search(request: web.Request):
                         "album": item.get("album"),
                     })
             except Exception as e:
-                logger.warning("Discover Deezer fallback search failed for %r: %s", clean_q, e)
+                logger.warning("Discover Deezer search failed for %r: %s", clean_q, e)
 
-        if not raw_items:
-            try:
-                raw_items = await asyncio.to_thread(_search_ytmusic_songs_sync, clean_q, 10)
-            except Exception as e:
-                logger.warning("Discover YTMusic fallback search failed for %r: %s", clean_q, e)
+            # 2) Фолбэк на Spotify API (если Deezer ничего не вернул)
+            if not raw_items:
+                try:
+                    sp_results = await asyncio.to_thread(search_spotify_sync, clean_q, 10, 0)
+                    for item in sp_results:
+                        raw_items.append({
+                            "id": item["id"],
+                            "url": item["url"],
+                            "source": "spotify",
+                            "title": item["title"],
+                            "performer": item["performer"],
+                            "duration_sec": item.get("duration_sec", 0),
+                            "duration": item.get("duration") or _format_duration(item.get("duration_sec", 0)),
+                            "cover_url": item.get("cover_url") or "",
+                            "thumb_url": item.get("thumb_url") or item.get("cover_url") or "",
+                            "isrc": item.get("isrc"),
+                            "album": item.get("album"),
+                        })
+                except Exception as e:
+                    logger.warning("Discover Spotify fallback search failed for %r: %s", clean_q, e)
+
+            # 3) Фолбэк на YouTube Music (до 25 треков)
+            if not raw_items:
+                try:
+                    raw_items = await asyncio.to_thread(_search_ytmusic_songs_sync, clean_q, DISCOVER_SEARCH_LIMIT)
+                except Exception as e:
+                    logger.warning("Discover YTMusic fallback search failed for %r: %s", clean_q, e)
+
+            if raw_items:
+                if len(_DISCOVER_SEARCH_CACHE) >= _DISCOVER_SEARCH_CACHE_MAX:
+                    _DISCOVER_SEARCH_CACHE.clear()
+                _DISCOVER_SEARCH_CACHE[search_cache_key] = (now_mono + _DISCOVER_SEARCH_CACHE_TTL, list(raw_items))
 
     # Проверяем, какие треки уже в общем кэше и какие уже в плейлисте пользователя
     from web.server import MAX_PLAYLIST_NAME_LEN

@@ -59,6 +59,10 @@ _spotify_client: Optional[spotipy.Spotify] = None
 _spotify_api_cooldown_until: float = 0.0
 SPOTIFY_API_COOLDOWN_SEC = 300.0
 
+# Keep-alive HTTP-сессия для Deezer Public API (убирает повторный TCP/TLS handshake ~300ms)
+_deezer_http = requests.Session()
+_deezer_http.headers.update({"Accept": "application/json"})
+
 
 def _has_spotify_credentials() -> bool:
     return bool((SPOTIPY_CLIENT_ID or "").strip() and (SPOTIPY_CLIENT_SECRET or "").strip())
@@ -291,11 +295,10 @@ def search_deezer_sync(query: str, limit: int = 5, offset: int = 0) -> list[dict
     if not q:
         return []
     try:
-        resp = requests.get(
+        resp = _deezer_http.get(
             "https://api.deezer.com/search/track",
             params={"q": q, "limit": max(1, min(limit, 25)), "index": max(0, offset)},
-            timeout=8,
-            headers={"Accept": "application/json"},
+            timeout=6,
         )
         if resp.status_code != 200:
             return []
@@ -321,10 +324,9 @@ def inspect_deezer_track_sync(track_id: str) -> Optional[dict]:
     if not tid.isdigit():
         return None
     try:
-        resp = requests.get(
+        resp = _deezer_http.get(
             f"https://api.deezer.com/track/{tid}",
-            timeout=8,
-            headers={"Accept": "application/json"},
+            timeout=6,
         )
         if resp.status_code != 200:
             return None

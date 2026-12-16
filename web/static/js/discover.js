@@ -933,7 +933,7 @@ if (discoverInput) {
         discoverDebounceTimer = setTimeout(() => {
             discoverDebounceTimer = null;
             runDiscoverSearch(val);
-        }, 420);
+        }, 260);
     });
     discoverInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
