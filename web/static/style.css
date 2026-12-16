@@ -4058,7 +4058,18 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     background: #17171c;
     border: 1.5px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
-    transition: transform 0.16s ease, border-color 0.2s ease;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .sg-node:hover .sg-node-circle {
+        transform: scale(1.07);
+        border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .sg-node-center:hover .sg-node-circle {
+        border-color: rgba(255, 255, 255, 0.56);
+    }
 }
 
 .sg-node:active .sg-node-circle {
