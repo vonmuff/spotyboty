@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600&display=swap" rel="stylesheet">
   <style>
     :root {
       /* Catppuccin Mocha */
@@ -21,16 +21,10 @@
       --subtext1: #bac2de;
       --text: #cdd6f4;
 
-      --mauve: #cba6f7;
-      --blue: #89b4fa;
-      --teal: #94e2d5;
-      --peach: #fab387;
-      --green: #a6e3a1;
-      --pink: #f5c2e7;
-
-      --accent: var(--mauve);
+      --accent: #cba6f7;
       --border: rgba(205, 214, 244, 0.08);
       --border-strong: rgba(205, 214, 244, 0.14);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
       --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -40,11 +34,16 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
 
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
     body {
       background: var(--crust);
       color: var(--text);
       font-family: var(--font-body);
-      font-size: 15.5px;
+      font-size: 15px;
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
       overflow-x: clip;
@@ -53,7 +52,7 @@
     .container {
       max-width: 1100px;
       margin: 0 auto;
-      padding: 0 28px;
+      padding: 0 24px;
     }
 
     /* Navbar */
@@ -66,61 +65,60 @@
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       text-decoration: none;
       color: var(--text);
       font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 17px;
-      letter-spacing: -0.02em;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.01em;
     }
-    .brand img { width: 30px; height: 30px; border-radius: 8px; }
+    .brand img { width: 28px; height: 28px; border-radius: 8px; }
     .nav-links { display: flex; align-items: center; gap: 24px; }
     .nav-links a {
       text-decoration: none;
       color: var(--subtext0);
       font-size: 14px;
       font-weight: 500;
-      transition: color 0.15s;
+      transition: color 0.16s var(--ease);
     }
     .nav-links a:hover { color: var(--text); }
     .nav-gh {
       color: var(--text) !important;
       background: var(--base);
       border: 1px solid var(--border-strong);
-      padding: 7px 15px;
-      border-radius: 99px;
-      font-weight: 600 !important;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-weight: 500 !important;
+      transition: border-color 0.16s var(--ease), color 0.16s var(--ease), background-color 0.16s var(--ease);
     }
     .nav-gh:hover { border-color: var(--accent); color: var(--accent) !important; }
 
     /* Intro Hero */
     .intro {
-      padding: 52px 0 36px;
+      padding: 48px 0 32px;
       max-width: 680px;
     }
     .intro-kicker {
       font-family: var(--font-mono);
       font-size: 12px;
+      font-weight: 500;
       color: var(--accent);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      margin-bottom: 14px;
-      transition: color 0.35s ease;
+      margin-bottom: 12px;
     }
     .intro h1 {
       font-family: var(--font-display);
-      font-size: clamp(38px, 5.4vw, 60px);
-      font-weight: 800;
-      line-height: 1.05;
-      letter-spacing: -0.04em;
+      font-size: clamp(36px, 5.2vw, 56px);
+      font-weight: 600;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
       margin-bottom: 16px;
     }
     .intro p {
-      font-size: 17.5px;
+      font-size: 17px;
       color: var(--subtext0);
       max-width: 520px;
-      margin-bottom: 26px;
+      margin-bottom: 24px;
     }
     .cta-row {
       display: flex;
@@ -131,20 +129,22 @@
     .btn {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
-      padding: 12px 24px;
-      border-radius: 99px;
-      font-size: 14.5px;
-      font-weight: 700;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
       text-decoration: none;
       background: var(--text);
       color: var(--crust);
-      transition: background 0.18s, transform 0.14s;
+      transition: background-color 0.16s var(--ease), transform 0.14s var(--ease);
     }
-    .btn:hover { background: var(--accent); transform: translateY(-1px); }
+    .btn:hover { background: var(--accent); }
+    .btn:active { transform: scale(0.98); }
     .meta-inline {
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
       color: var(--overlay0);
     }
 
@@ -154,7 +154,7 @@
       grid-template-columns: 0.96fr 1.04fr;
       gap: 64px;
       align-items: start;
-      padding: 20px 0 72px;
+      padding: 16px 0 64px;
     }
 
     .sticky-col {
@@ -174,18 +174,6 @@
       padding: 16px;
     }
 
-    /* Soft ambient aura behind the large phone */
-    .phone-aura {
-      position: absolute;
-      inset: 28px;
-      border-radius: 60px;
-      background: var(--accent);
-      opacity: 0.14;
-      filter: blur(52px);
-      transition: background-color 0.5s ease;
-      pointer-events: none;
-    }
-
     .phone {
       position: relative;
       z-index: 2;
@@ -195,12 +183,12 @@
       background: linear-gradient(160deg, var(--surface0), var(--mantle));
       border: 1px solid var(--border-strong);
       box-shadow:
-        0 34px 80px rgba(0, 0, 0, 0.65),
+        0 28px 64px rgba(0, 0, 0, 0.56),
         inset 0 1px 0 rgba(205, 214, 244, 0.12);
       user-select: none;
       touch-action: pan-y;
       cursor: grab;
-      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.36s var(--ease);
       will-change: transform;
     }
     .phone.dragging {
@@ -222,8 +210,8 @@
       height: 100%;
       object-fit: cover;
       opacity: 0;
-      transform: scale(1.025);
-      transition: opacity 0.32s ease, transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+      transform: scale(1.02);
+      transition: opacity 0.28s var(--ease), transform 0.4s var(--ease);
       pointer-events: none;
     }
     .phone-screen img.visible {
@@ -239,47 +227,48 @@
     }
     .stage-label {
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
       color: var(--subtext0);
-      letter-spacing: 0.03em;
     }
     .stage-dots {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
     }
     .stage-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 99px;
+      width: 16px;
+      height: 4px;
+      border-radius: 4px;
       border: none;
       background: var(--surface0);
       cursor: pointer;
-      transition: width 0.25s ease, background 0.25s ease;
+      transform: scaleX(0.45);
+      transition: transform 0.24s var(--ease), background-color 0.24s var(--ease);
     }
     .stage-dot.active {
-      width: 24px;
+      transform: scaleX(1);
       background: var(--accent);
     }
 
-    /* Right: Compact Scrollable Chapters with Sub-Screen Buttons */
+    /* Right: Compact Scrollable Chapters */
     .chapters {
       display: flex;
       flex-direction: column;
-      gap: 20px;
-      padding: 36px 0 96px;
+      gap: 16px;
+      padding: 32px 0 96px;
     }
     .chapter {
       min-height: 48vh;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 28px 30px;
-      border-radius: 20px;
+      padding: 24px;
+      border-radius: 16px;
       border: 1px solid transparent;
       background: transparent;
-      opacity: 0.32;
-      transition: opacity 0.32s ease, background 0.32s ease, border-color 0.32s ease;
+      opacity: 0.36;
+      transition: opacity 0.28s var(--ease), background-color 0.28s var(--ease), border-color 0.28s var(--ease);
       cursor: pointer;
     }
     .chapter:hover { opacity: 0.72; }
@@ -290,20 +279,23 @@
     }
     .chapter-num {
       font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--chapter-color);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      margin-bottom: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--overlay0);
+      margin-bottom: 8px;
+      transition: color 0.24s var(--ease);
+    }
+    .chapter.active .chapter-num {
+      color: var(--accent);
     }
     .chapter h2 {
       font-family: var(--font-display);
-      font-size: clamp(22px, 2.7vw, 28px);
-      font-weight: 800;
-      letter-spacing: -0.025em;
-      line-height: 1.18;
-      margin-bottom: 10px;
+      font-size: clamp(22px, 2.6vw, 28px);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      margin-bottom: 8px;
     }
     .chapter-desc {
       color: var(--subtext0);
@@ -311,23 +303,22 @@
       line-height: 1.6;
       max-width: 450px;
       min-height: 48px;
-      margin-bottom: 18px;
-      transition: opacity 0.2s ease;
+      margin-bottom: 16px;
     }
 
     .chapter-tags {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 8px;
     }
     .chapter-tags span {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 12px;
       color: var(--subtext1);
       background: var(--base);
       border: 1px solid var(--border);
-      padding: 4px 10px;
-      border-radius: 99px;
+      padding: 4px 8px;
+      border-radius: 6px;
     }
 
     .mobile-shot {
@@ -335,20 +326,20 @@
       width: 248px;
       border-radius: 28px;
       margin-top: 20px;
-      border: 7px solid var(--base);
-      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52);
+      border: 8px solid var(--base);
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48);
     }
 
     /* Tech Stack */
     .stack-sec {
-      padding: 56px 0;
+      padding: 64px 0;
       border-top: 1px solid var(--border);
     }
     .sec-title {
       font-family: var(--font-display);
-      font-size: 26px;
-      font-weight: 800;
-      letter-spacing: -0.025em;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
       margin-bottom: 24px;
     }
     .stack-grid {
@@ -359,44 +350,43 @@
     .stack-card {
       background: var(--mantle);
       border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 22px;
+      border-radius: 14px;
+      padding: 24px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .stack-head {
       display: flex;
       justify-content: space-between;
       font-family: var(--font-mono);
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
     }
-    .lang.py { color: var(--blue); font-weight: 600; }
-    .lang.go { color: var(--teal); font-weight: 600; }
-    .lang.ex { color: var(--mauve); font-weight: 600; }
+    .lang { color: var(--subtext1); font-weight: 500; }
     .ram { color: var(--overlay0); }
-    .stack-card h3 { font-family: var(--font-display); font-size: 17px; font-weight: 700; }
+    .stack-card h3 { font-family: var(--font-display); font-size: 17px; font-weight: 600; }
     .stack-card p { font-size: 14px; color: var(--subtext0); }
     .stack-libs {
       margin-top: auto;
-      padding-top: 10px;
+      padding-top: 12px;
       border-top: 1px solid var(--border);
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--overlay0);
     }
 
     footer {
       border-top: 1px solid var(--border);
-      padding: 28px 0 44px;
+      padding: 32px 0 48px;
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      font-size: 13.5px;
+      font-size: 13px;
       color: var(--overlay0);
     }
-    footer a { color: var(--subtext1); text-decoration: none; font-weight: 500; }
+    footer a { color: var(--subtext1); text-decoration: none; font-weight: 500; transition: color 0.16s var(--ease); }
     footer a:hover { color: var(--accent); }
 
     @media (max-width: 900px) {
@@ -434,8 +424,8 @@
     </nav>
 
     <header class="intro">
-      <div class="intro-kicker">Self-Hosted · Telegram Mini App &amp; Offline PWA</div>
-      <h1>Your own music player, inside Telegram.</h1>
+      <div class="intro-kicker">Self-hosted · Telegram Mini App &amp; Offline PWA</div>
+      <h1>Your own music player, inside Telegram</h1>
       <p>Personal music bot, ambient Mini App, synchronized Jam rooms, and offline PWA — running in ~70 MB RAM on a 1 GB VM.</p>
       <div class="cta-row">
         <a class="btn" href="https://github.com/vonmuff/spotyboty" target="_blank" rel="noopener">
@@ -449,7 +439,6 @@
     <main class="story" id="story">
       <div class="sticky-col">
         <div class="phone-stage">
-          <div class="phone-aura" aria-hidden="true"></div>
           <div class="phone" id="phoneFrame" title="Swipe or scroll to switch screens">
             <div class="phone-screen" id="phoneScreen">
               <img id="screenImgA" src="screenshots/playlist.png" alt="App preview" class="visible">
@@ -464,7 +453,7 @@
       </div>
 
       <div class="chapters" id="chapters">
-        <article class="chapter active" data-src="screenshots/playlist.png" data-label="01 · Library & Discover" data-color="#cba6f7" style="--chapter-color:#cba6f7">
+        <article class="chapter active" data-src="screenshots/playlist.png" data-label="01 · Library & Discover">
           <div class="chapter-num">01 · Library &amp; Discover</div>
           <h2>Playlists &amp; Spotify import</h2>
           <p class="chapter-desc">Search Spotify or YouTube Music inside the player, import full playlists with individual covers, and sync live over WebSocket.</p>
@@ -474,7 +463,7 @@
           <img class="mobile-shot" src="screenshots/playlist.png" alt="Library">
         </article>
 
-        <article class="chapter" data-src="screenshots/fullscreen.png" data-label="02 · Fullscreen Player" data-color="#89b4fa" style="--chapter-color:#89b4fa">
+        <article class="chapter" data-src="screenshots/fullscreen.png" data-label="02 · Fullscreen Player">
           <div class="chapter-num">02 · Fullscreen Player</div>
           <h2>Cover ambient &amp; 64-bar waveform</h2>
           <p class="chapter-desc">Dominant cover colors drive 6 GPU-friendly backgrounds, a beat-reactive glow halo, and a 60fps waveform progress bar.</p>
@@ -484,7 +473,7 @@
           <img class="mobile-shot" src="screenshots/fullscreen.png" alt="Fullscreen Player">
         </article>
 
-        <article class="chapter" data-src="screenshots/jam-room.png" data-label="03 · Jam Rooms" data-color="#94e2d5" style="--chapter-color:#94e2d5">
+        <article class="chapter" data-src="screenshots/jam-room.png" data-label="03 · Jam Rooms">
           <div class="chapter-num">03 · Jam Rooms</div>
           <h2>Listen together in sync</h2>
           <p class="chapter-desc">Share a Telegram deep link for synchronized group playback powered by Elixir Phoenix Channels, live presence, and NTP clock sync.</p>
@@ -494,7 +483,7 @@
           <img class="mobile-shot" src="screenshots/jam-room.png" alt="Jam Rooms">
         </article>
 
-        <article class="chapter" data-src="screenshots/stats.png" data-label="04 · Wrapped Stats" data-color="#fab387" style="--chapter-color:#fab387">
+        <article class="chapter" data-src="screenshots/stats.png" data-label="04 · Wrapped Stats">
           <div class="chapter-num">04 · Wrapped Stats</div>
           <h2>Honest listening history</h2>
           <p class="chapter-desc">Active playback timer (30s threshold, pauses excluded) with Top Artists, Top Tracks, and 7d / 30d / All-Time leaderboards.</p>
@@ -504,7 +493,7 @@
           <img class="mobile-shot" src="screenshots/stats.png" alt="Stats">
         </article>
 
-        <article class="chapter" data-src="screenshots/settings-pwa.png" data-label="05 · Sound & Offline PWA" data-color="#a6e3a1" style="--chapter-color:#a6e3a1">
+        <article class="chapter" data-src="screenshots/settings-pwa.png" data-label="05 · Sound & Offline PWA">
           <div class="chapter-num">05 · Sound &amp; Offline PWA</div>
           <h2>6-band EQ &amp; airplane mode</h2>
           <p class="chapter-desc">Spline Web Audio equalizer, Catppuccin palettes, 6 typography options, and standalone PWA install with IndexedDB offline caching.</p>
@@ -514,7 +503,7 @@
           <img class="mobile-shot" src="screenshots/settings-pwa.png" alt="Settings &amp; PWA">
         </article>
 
-        <article class="chapter" data-src="screenshots/monitor.png" data-label="06 · Server Monitor" data-color="#f5c2e7" style="--chapter-color:#f5c2e7">
+        <article class="chapter" data-src="screenshots/monitor.png" data-label="06 · Server Monitor">
           <div class="chapter-num">06 · Server Monitor</div>
           <h2>Live telemetry in Telegram</h2>
           <p class="chapter-desc">Inspect CPU, RAM, Swap, Go LRU cache hit-rate, and Elixir rooms via /server — with proactive alerts and daily WAL backups.</p>
@@ -530,19 +519,19 @@
       <h2 class="sec-title">Tech stack</h2>
       <div class="stack-grid">
         <div class="stack-card">
-          <div class="stack-head"><span class="lang py">Python 3.11</span><span class="ram">~30 MB</span></div>
+          <div class="stack-head"><span class="lang">Python 3.11</span><span class="ram">~30 MB</span></div>
           <h3>Bot &amp; Core API</h3>
           <p>Telegram bot, Spotify &amp; YT Music discovery, playlist import pipeline, REST API, and daily WAL backups.</p>
           <div class="stack-libs">aiogram 3 · aiohttp · aiosqlite · yt-dlp</div>
         </div>
         <div class="stack-card">
-          <div class="stack-head"><span class="lang go">Go 1.24</span><span class="ram">~25 MB</span></div>
+          <div class="stack-head"><span class="lang">Go 1.24</span><span class="ram">~25 MB</span></div>
           <h3>Media Gateway</h3>
           <p>Zero-copy streaming from a 2 GB disk LRU cache, WebP cover thumbs, and single-pass ffmpeg waveform &amp; LUFS.</p>
           <div class="stack-libs">11 MB binary · singleflight · ffmpeg</div>
         </div>
         <div class="stack-card">
-          <div class="stack-head"><span class="lang ex">Elixir / OTP</span><span class="ram">~15 MB</span></div>
+          <div class="stack-head"><span class="lang">Elixir / OTP</span><span class="ram">~15 MB</span></div>
           <h3>Realtime Transport</h3>
           <p>Single persistent WebSocket powering synchronized Jam rooms, live presence, and instant library updates.</p>
           <div class="stack-libs">Phoenix Channels v2 · Bandit · Presence</div>
@@ -610,7 +599,6 @@
         currentIdx = idx;
         const ch = chapters[idx];
 
-        document.documentElement.style.setProperty('--accent', ch.dataset.color);
         chapters.forEach((c, i) => c.classList.toggle('active', i === idx));
         dots.forEach((d, i) => d.classList.toggle('active', i === idx));
         showPhoneImage(ch.dataset.src, ch.dataset.label);
