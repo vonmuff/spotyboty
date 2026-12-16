@@ -3948,7 +3948,8 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     position: fixed;
     inset: 0;
     z-index: 90;
-    background: #0c0c0f;
+    isolation: isolate;
+    background: radial-gradient(ellipse 82% 70% at 50% 48%, #14141a 0%, #0a0a0d 100%);
     color: #ffffff;
     display: flex;
     flex-direction: column;
@@ -3961,6 +3962,32 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     -webkit-user-select: none;
     opacity: 0;
     transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Тонкая точечная сетка, мягко растворяющаяся к краям */
+.intro-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image: radial-gradient(circle, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+    background-size: 26px 26px;
+    background-position: center center;
+    mask-image: radial-gradient(ellipse 74% 64% at 50% 49%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.32) 56%, transparent 92%);
+    -webkit-mask-image: radial-gradient(ellipse 74% 64% at 50% 49%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.32) 56%, transparent 92%);
+}
+
+/* Еле заметное матовое плёночное зерно (убирает плоский цифровой чёрный) */
+.intro-stage::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.045;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    background-repeat: repeat;
 }
 
 .intro-stage.open {
@@ -3978,7 +4005,7 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     width: 100%;
     height: 100%;
     pointer-events: none;
-    z-index: 0;
+    z-index: 1;
 }
 
 .intro-top {
