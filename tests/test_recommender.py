@@ -142,6 +142,50 @@ class RecommenderEngineTests(unittest.TestCase):
         # Все выбранные сиды уникальны
         self.assertEqual(len({n for n, _ in picked_refresh}), 6)
 
+    def test_ytmusic_radio_candidates_blended_and_deduplicated(self):
+        deezer_cand = {
+            "id": "500",
+            "source": "deezer",
+            "title": "Nightcall",
+            "performer": "Kavinsky",
+            "graph_score": 5.0,
+            "rank": 700000,
+            "seed_sources": ["M83"],
+        }
+        # Тот же трек из YTMusic Radio -> должен дедуплицироваться по artist|title
+        ytm_dup = {
+            "id": "yt_abc123",
+            "source": "youtube",
+            "title": "Nightcall",
+            "performer": "Kavinsky",
+            "graph_score": 4.2,
+            "rank": 450000,
+            "seed_sources": ["«Midnight City»"],
+            "radio_origin": True,
+        }
+        ytm_unique = {
+            "id": "yt_xyz999",
+            "source": "youtube",
+            "title": "A Real Hero",
+            "performer": "College",
+            "graph_score": 4.1,
+            "rank": 450000,
+            "seed_sources": ["«Midnight City»"],
+            "radio_origin": True,
+        }
+        with patch.object(rec, "find_blacklisted_artist", return_value=None):
+            res = rec.rank_and_select_candidates(
+                [deezer_cand, ytm_dup, ytm_unique],
+                owned_keys=set(),
+                rng=random.Random(3),
+            )
+        ids = [x["id"] for x in res]
+        self.assertEqual(len(ids), 2)
+        self.assertIn("500", ids)
+        self.assertIn("yt_xyz999", ids)
+        yt_item = next(x for x in res if x["id"] == "yt_xyz999")
+        self.assertEqual(yt_item["reason"], "Track radio · like «Midnight City»")
+
 
 if __name__ == "__main__":
     unittest.main()

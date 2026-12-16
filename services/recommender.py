@@ -27,6 +27,7 @@ import aiosqlite
 
 from bot.config import DB_PATH
 from services.cache import find_blacklisted_artist
+from services.downloader import get_ytmusic_client
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,9 @@ _RECENTLY_SHOWN_MAX_USERS = 200
 # Кэш соответствия имя артиста -> (deezer_artist_id, canonical_name)
 _ARTIST_ID_CACHE: dict[str, tuple[float, Optional[tuple[int, str]]]] = {}
 _ARTIST_CACHE_TTL = 24 * 3600.0
+
+# Кэш соответствия (performer|title) -> ytmusic videoId для Track Radio
+_YTM_VID_CACHE: dict[str, tuple[float, Optional[str]]] = {}
 
 # Кэш топ-10 треков артиста: normalized_artist_name -> (expires_at, dict)
 _ARTIST_TOP_CACHE: dict[str, tuple[float, dict]] = {}
@@ -89,15 +93,18 @@ def _parse_iso_age_days(iso_str: Optional[str], now_utc: datetime) -> float:
         return 14.0
 
 
-async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]], set[str]]:
+async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]], list[tuple[str, str]], set[str]]:
     """
     Возвращает:
-      - seed_artists: [(artist_name, weight), ...] (отсортировано по убыванию веса, до 6 артистов)
+      - seed_pool: [(artist_name, weight), ...] (до 25 артистов)
+      - seed_tracks: [(performer, title), ...] (до 15 любимых/свежих треков для YTMusic Track Radio)
       - owned_track_keys: set нормализованных ключей 'artist|title' всех треков в плейлисте пользователя
     """
     now_utc = datetime.now(timezone.utc)
     artist_weights: dict[str, float] = {}
     artist_display: dict[str, str] = {}
+    track_weights: dict[str, float] = {}
+    track_display: dict[str, tuple[str, str]] = {}
     owned_keys: set[str] = set()
 
     async with aiosqlite.connect(DB_PATH) as conn:
@@ -121,7 +128,7 @@ async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]
         # 2. История прослушиваний с временным затуханием (half-life ~21 день)
         async with conn.execute(
             """
-            SELECT performer, listened_sec, played_at
+            SELECT title, performer, listened_sec, played_at
             FROM play_history
             WHERE user_id = ?
             ORDER BY id DESC
@@ -131,7 +138,7 @@ async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]
         ) as cur:
             hist_rows = await cur.fetchall()
 
-        for performer, listened_sec, played_at in hist_rows:
+        for title, performer, listened_sec, played_at in hist_rows:
             primary = extract_primary_artist(performer or "")
             key = normalize_key(primary)
             if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
@@ -141,12 +148,19 @@ async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]
             age_days = _parse_iso_age_days(played_at, now_utc)
             recency = math.exp(-age_days / 30.0)
             dur_factor = min(1.5, max(0.5, (listened_sec or 60) / 120.0))
-            artist_weights[key] = artist_weights.get(key, 0.0) + recency * dur_factor
+            w_inc = recency * dur_factor
+            artist_weights[key] = artist_weights.get(key, 0.0) + w_inc
             artist_display.setdefault(key, primary)
 
-        # 3. Если в истории меньше 12 артистов — дополняем артистами из библиотеки пользователя
-        if len(artist_weights) < 12:
-            for idx, (_title, performer) in enumerate(pl_rows[:120]):
+            clean_title = (title or "").strip()
+            t_key = f"{key}|{normalize_key(clean_title)}"
+            if clean_title:
+                track_weights[t_key] = track_weights.get(t_key, 0.0) + w_inc
+                track_display.setdefault(t_key, (primary, clean_title))
+
+        # 3. Если в истории меньше 12 артистов — дополняем артистами и треками из библиотеки пользователя
+        if len(artist_weights) < 12 or len(track_weights) < 6:
+            for idx, (title, performer) in enumerate(pl_rows[:120]):
                 primary = extract_primary_artist(performer or "")
                 key = normalize_key(primary)
                 if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
@@ -154,12 +168,21 @@ async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]
                 if find_blacklisted_artist(primary):
                     continue
                 weight = 0.65 * math.exp(-idx / 45.0)
-                artist_weights[key] = artist_weights.get(key, 0.0) + weight
-                artist_display.setdefault(key, primary)
+                if len(artist_weights) < 12:
+                    artist_weights[key] = artist_weights.get(key, 0.0) + weight
+                    artist_display.setdefault(key, primary)
+                clean_title = (title or "").strip()
+                if clean_title and len(track_weights) < 15:
+                    t_key = f"{key}|{normalize_key(clean_title)}"
+                    track_weights[t_key] = track_weights.get(t_key, 0.0) + weight
+                    track_display.setdefault(t_key, (primary, clean_title))
 
     ranked = sorted(artist_weights.items(), key=lambda kv: kv[1], reverse=True)
     seed_pool = [(artist_display[k], w) for k, w in ranked[:25]]
-    return seed_pool, owned_keys
+
+    ranked_tracks = sorted(track_weights.items(), key=lambda kv: kv[1], reverse=True)
+    seed_tracks = [track_display[k] for k, _w in ranked_tracks[:15]]
+    return seed_pool, seed_tracks, owned_keys
 
 
 def sample_seed_artists(
@@ -359,11 +382,113 @@ def _score_candidate(
     return score + jitter
 
 
+def _parse_ytm_length_sec(length_str: Optional[str]) -> int:
+    if not length_str:
+        return 0
+    parts = str(length_str).strip().split(":")
+    try:
+        nums = [int(p) for p in parts]
+        if len(nums) == 2:
+            return nums[0] * 60 + nums[1]
+        if len(nums) == 3:
+            return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    except ValueError:
+        return 0
+    return 0
+
+
+def _fetch_ytmusic_radio_candidates_sync(seed_tracks: list[tuple[str, str]], per_seed: int = 12) -> list[dict]:
+    """
+    Второй источник рекомендаций: YouTube Music Track Radio (`get_watch_playlist`).
+    Ловит вайб конкретного трека, а не только артиста. Выполняется в отдельном потоке параллельно с Deezer.
+    """
+    if not seed_tracks:
+        return []
+    try:
+        ytm = get_ytmusic_client()
+    except Exception as e:
+        logger.debug("YTMusic client init failed for radio: %s", e)
+        return []
+
+    now = time.monotonic()
+    candidates: list[dict] = []
+
+    for performer, title in seed_tracks:
+        cache_k = f"{normalize_key(performer)}|{normalize_key(title)}"
+        cached = _YTM_VID_CACHE.get(cache_k)
+        vid: Optional[str] = None
+        if cached and cached[0] > now:
+            vid = cached[1]
+        else:
+            try:
+                found = ytm.search(f"{performer} {title}", filter="songs", limit=1)
+                if found and isinstance(found[0], dict):
+                    vid = found[0].get("videoId")
+            except Exception as e:
+                logger.debug("YTMusic radio seed search failed (%s - %s): %s", performer, title, e)
+            if len(_YTM_VID_CACHE) > 500:
+                _YTM_VID_CACHE.clear()
+            _YTM_VID_CACHE[cache_k] = (now + _ARTIST_CACHE_TTL, vid)
+
+        if not vid:
+            continue
+
+        try:
+            watch = ytm.get_watch_playlist(videoId=vid, limit=per_seed + 4, radio=True)
+        except Exception as e:
+            logger.debug("YTMusic get_watch_playlist failed (%s): %s", vid, e)
+            continue
+
+        tracks = (watch or {}).get("tracks") or []
+        for pos, t in enumerate(tracks[1 : per_seed + 1]):
+            if not isinstance(t, dict):
+                continue
+            t_vid = t.get("videoId")
+            t_title = (t.get("title") or "").strip()
+            artists = ", ".join(
+                a.get("name", "").strip()
+                for a in (t.get("artists") or [])
+                if isinstance(a, dict) and a.get("name")
+            )
+            if not t_vid or not t_title or not artists:
+                continue
+            if find_blacklisted_artist(artists):
+                continue
+
+            thumbs = t.get("thumbnail") or []
+            cover_url = thumbs[-1].get("url", "") if isinstance(thumbs, list) and thumbs else ""
+            thumb_url = thumbs[0].get("url", cover_url) if isinstance(thumbs, list) and thumbs else cover_url
+            dur_sec = _parse_ytm_length_sec(t.get("length"))
+
+            candidates.append({
+                "id": f"yt_{t_vid}",
+                "url": f"https://www.youtube.com/watch?v={t_vid}",
+                "source": "youtube",
+                "title": t_title,
+                "performer": artists,
+                "duration_sec": dur_sec,
+                "duration": _format_duration(dur_sec) if dur_sec else (t.get("length") or ""),
+                "cover_url": cover_url,
+                "thumb_url": thumb_url,
+                "album": (t.get("album") or {}).get("name") if isinstance(t.get("album"), dict) else None,
+                "isrc": None,
+                "rank": 450000,
+                "bpm": 0.0,
+                "release_date": "",
+                "graph_score": 4.2 * (1.0 - pos * 0.04),
+                "seed_sources": [f"«{title}»"],
+                "radio_origin": True,
+            })
+
+    return candidates
+
+
 def _build_reason(
     seed_sources: list[str],
     vibe: str,
     bpm: float,
     release_date: str,
+    is_radio: bool = False,
 ) -> str:
     unique_seeds = []
     for s in seed_sources:
@@ -371,6 +496,8 @@ def _build_reason(
             unique_seeds.append(s)
     seeds_str = ", ".join(unique_seeds[:2])
 
+    if is_radio and seeds_str:
+        return f"Track radio · like {seeds_str}"
     if vibe == "energy" and bpm >= 115:
         return f"{int(round(bpm))} BPM · similar to {seeds_str}" if seeds_str else f"High energy · {int(round(bpm))} BPM"
     if vibe == "chill" and 55 <= bpm <= 112:
@@ -441,7 +568,13 @@ def rank_and_select_candidates(
         )
         out = dict(c)
         out["score"] = round(final_score, 3)
-        out["reason"] = _build_reason(seed_sources, vibe, bpm, release_date)
+        out["reason"] = _build_reason(
+            seed_sources,
+            vibe,
+            bpm,
+            release_date,
+            is_radio=bool(c.get("radio_origin")),
+        )
         scored.append((final_score, out))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
@@ -490,7 +623,7 @@ async def get_recommendations_for_user(
                 "cached": True,
             }
 
-    seed_pool, owned_keys = await _load_user_taste_profile(user_id)
+    seed_pool, seed_tracks_pool, owned_keys = await _load_user_taste_profile(user_id)
     if not seed_pool:
         return {
             "vibe": vibe,
@@ -501,6 +634,15 @@ async def get_recommendations_for_user(
 
     seed_artists = sample_seed_artists(seed_pool, k=6, diversify=refresh)
     recently_shown = _get_recently_shown_ids(user_id)
+
+    # Запускаем YTMusic Track Radio параллельно с Deezer Graph (1-2 случайных трека из профиля)
+    radio_seeds: list[tuple[str, str]] = []
+    if seed_tracks_pool:
+        radio_pool = seed_tracks_pool if refresh else seed_tracks_pool[:6]
+        radio_seeds = random.sample(radio_pool, k=min(2, len(radio_pool)))
+    ytm_radio_task = asyncio.create_task(
+        asyncio.wait_for(asyncio.to_thread(_fetch_ytmusic_radio_candidates_sync, radio_seeds, 10), timeout=5.5)
+    ) if radio_seeds else None
 
     timeout = aiohttp.ClientTimeout(total=10, connect=4)
     connector = aiohttp.TCPConnector(limit=12)
@@ -649,6 +791,15 @@ async def get_recommendations_for_user(
                     cand["bpm"], cand["release_date"], isrc = det
                     if isrc and not cand.get("isrc"):
                         cand["isrc"] = isrc
+
+    # Подмешиваем результаты YouTube Music Track Radio (если успели прийти за таймаут)
+    if ytm_radio_task is not None:
+        try:
+            ytm_items = await ytm_radio_task
+            if isinstance(ytm_items, list) and ytm_items:
+                raw_candidates.extend(ytm_items)
+        except Exception as e:
+            logger.debug("YTMusic radio gather skipped: %s", e)
 
     jitter_scale = 1.25 if refresh else 0.55
     items = rank_and_select_candidates(
