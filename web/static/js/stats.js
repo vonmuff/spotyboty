@@ -127,11 +127,25 @@ function renderStatsContent(data) {
 
     statsBody.innerHTML = `
         <div class="stats-hero">
+            <svg class="stats-hero-wave" width="56" height="44" viewBox="0 0 56 44" fill="currentColor" aria-hidden="true">
+                <rect x="0" y="14" width="7" height="16" rx="3.5"/>
+                <rect x="12" y="6" width="7" height="32" rx="3.5"/>
+                <rect x="24" y="0" width="7" height="44" rx="3.5"/>
+                <rect x="36" y="8" width="7" height="28" rx="3.5"/>
+                <rect x="48" y="15" width="7" height="14" rx="3.5"/>
+            </svg>
             <div class="stats-hero-label">${periodLabels[data.period] || periodLabels.all}</div>
             <div class="stats-hero-value">${formatListeningDuration(data.total_seconds)}</div>
-            <div class="stats-hero-pills">
-                <span class="stats-pill">${data.total_plays} ${data.total_plays === 1 ? 'play' : 'plays'}</span>
-                <span class="stats-pill">${data.unique_tracks} unique</span>
+            <div class="stats-hero-metrics">
+                <div class="stats-metric">
+                    <span class="stats-metric-num">${data.total_plays}</span>
+                    <span class="stats-metric-lbl">${data.total_plays === 1 ? 'play' : 'plays'}</span>
+                </div>
+                <div class="stats-metric-sep" aria-hidden="true"></div>
+                <div class="stats-metric">
+                    <span class="stats-metric-num">${data.unique_tracks}</span>
+                    <span class="stats-metric-lbl">unique</span>
+                </div>
             </div>
         </div>
         ${artistsHtml}
