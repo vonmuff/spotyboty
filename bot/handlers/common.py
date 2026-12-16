@@ -34,6 +34,23 @@ async def cmd_start(message: types.Message, command: CommandObject):
             )
             return
 
+    if args.startswith("track_"):
+        track_id = args[6:]
+        if track_id.isdigit():
+            markup = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="🎧 Слушать трек",
+                    web_app=WebAppInfo(url=f"{WEBAPP_URL}/?track={track_id}"),
+                )]
+            ])
+            await message.answer(
+                "🎵 С тобой поделились треком в SpotyBoty!\n"
+                "Нажми кнопку ниже, чтобы послушать и сохранить:",
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
+            return
+
     await message.answer(
         "Привет! Я музыкальный бот 🎧\n\n"
         "Отправь мне ссылку на <b>Spotify, YouTube, YouTube Music или SoundCloud</b> либо просто напиши название песни.\n"

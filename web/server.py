@@ -383,7 +383,13 @@ async def index(request):
         if uid is not None:
             session_token = sign_pwa_token(uid, ttl_sec=PWA_SESSION_TTL, purpose="session")
             room_param = request.query.get("room", "").strip()
-            redirect_to = f"/?room={room_param}" if room_param and re.match(r"^[a-zA-Z0-9_-]{4,24}$", room_param) else "/"
+            track_param = request.query.get("track", "").strip()
+            if room_param and re.match(r"^[a-zA-Z0-9_-]{4,24}$", room_param):
+                redirect_to = f"/?room={room_param}"
+            elif track_param and track_param.isdigit():
+                redirect_to = f"/?track={track_param}"
+            else:
+                redirect_to = "/"
             resp = web.HTTPFound(redirect_to)
             resp.set_cookie(
                 PWA_SESSION_COOKIE,
@@ -483,6 +489,7 @@ async def get_playlist(request):
         signed_query = urlencode({"id": item_id, "exp": exp, "sig": sig})
 
         tracks.append({
+            "share_id": row_id,
             "file_id": file_id,
             "title": title,
             "performer": performer,
@@ -494,6 +501,118 @@ async def get_playlist(request):
         })
         
     return web.json_response({'tracks': tracks})
+
+
+@routes.get('/api/shared_track')
+async def get_shared_track(request):
+    """Возвращает метаданные и подписанные ссылки расшаренного трека по share_id (playlist.rowid)."""
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+
+    raw_id = (request.query.get('id') or '').strip()
+    if not raw_id.isdigit():
+        return web.json_response({'error': 'Invalid track id'}, status=400)
+    row_id = int(raw_id)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute(
+            """
+            SELECT p.rowid,
+                   p.file_id,
+                   COALESCE(p.title, t.title),
+                   COALESCE(p.performer, t.performer),
+                   m.loudness_lufs
+            FROM playlist p
+            LEFT JOIN tracks t ON p.file_id = t.file_id
+            LEFT JOIN track_audio_meta m ON p.file_id = m.file_id
+            WHERE p.rowid = ?
+            LIMIT 1
+            """,
+            (row_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if not row or not row[1]:
+            return web.json_response({'error': 'Track not found'}, status=404)
+
+        found_rowid, file_id, title, performer, loudness_lufs = row
+        async with conn.execute(
+            "SELECT 1 FROM playlist WHERE user_id = ? AND file_id = ? LIMIT 1",
+            (user_id, file_id),
+        ) as cur:
+            in_playlist = bool(await cur.fetchone())
+
+    _cache_rowid_file_id(found_rowid, file_id)
+    item_id = str(found_rowid)
+    exp, sig = sign_media_token(item_id)
+    signed_query = urlencode({"id": item_id, "exp": exp, "sig": sig})
+
+    clean_title = title or "Untitled"
+    clean_performer = performer or "Spotify"
+    return web.json_response({
+        "track": {
+            "share_id": found_rowid,
+            "file_id": file_id,
+            "title": clean_title,
+            "performer": clean_performer,
+            "name": f"{clean_performer} — {clean_title}",
+            "stream_url": f"/api/stream?{signed_query}",
+            "cover_url": f"/api/cover?{signed_query}",
+            "loudness_lufs": loudness_lufs,
+            "in_playlist": in_playlist,
+        }
+    })
+
+
+@routes.post('/api/shared_track/save')
+async def save_shared_track(request):
+    """Мгновенно сохраняет расшаренный трек в библиотеку текущего пользователя."""
+    user_id = _get_authenticated_user_id(request)
+    if user_id is None:
+        return web.json_response({'error': 'Unauthorized'}, status=401)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({'error': 'Invalid JSON'}, status=400)
+
+    raw_id = str(body.get('share_id') or '').strip()
+    if not raw_id.isdigit():
+        return web.json_response({'error': 'Invalid share_id'}, status=400)
+    row_id = int(raw_id)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute(
+            """
+            SELECT p.file_id,
+                   COALESCE(p.title, t.title),
+                   COALESCE(p.performer, t.performer)
+            FROM playlist p
+            LEFT JOIN tracks t ON p.file_id = t.file_id
+            WHERE p.rowid = ?
+            LIMIT 1
+            """,
+            (row_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if not row or not row[0]:
+            return web.json_response({'error': 'Track not found'}, status=404)
+
+        file_id, title, performer = row
+        await conn.execute(
+            """
+            INSERT INTO playlist (user_id, file_id, title, performer, in_all)
+            VALUES (?, ?, ?, ?, 1)
+            ON CONFLICT(user_id, file_id) DO UPDATE SET in_all = 1
+            """,
+            (user_id, file_id, title or "Untitled", performer or "Spotify"),
+        )
+        await conn.commit()
+
+    notify_user_playlist_updated(user_id, action="added", file_id=file_id)
+    return web.json_response({"ok": True, "file_id": file_id})
 
 
 @routes.get('/api/track/loudness')
