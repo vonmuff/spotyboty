@@ -902,6 +902,12 @@ function openTrackActions(fileId) {
         updateTrackOfflineActionLabel(fileId);
     }
 
+    const trackActionsSheetEl = document.getElementById('trackActionsSheet');
+    if (trackActionsSheetEl) {
+        trackActionsSheetEl.style.transform = '';
+        trackActionsSheetEl.classList.remove('dragging');
+    }
+
     isTrackActionsOpen = true;
     document.body.classList.add('settings-open');
     trackActionsBackdrop.classList.add('open');
@@ -914,6 +920,11 @@ function closeTrackActions() {
     if (!isTrackActionsOpen) return;
     isTrackActionsOpen = false;
     trackActionsTargetFileId = null;
+    const trackActionsSheetEl = document.getElementById('trackActionsSheet');
+    if (trackActionsSheetEl) {
+        trackActionsSheetEl.style.transform = '';
+        trackActionsSheetEl.classList.remove('dragging');
+    }
     trackActionsBackdrop.classList.remove('open');
     trackActionsBackdrop.setAttribute('aria-hidden', 'true');
     if (!isSettingsOpen && !isPlModalOpen && !isAddTracksModalOpen && !isPlActionsOpen && !isTrackPlaylistsModalOpen) {
@@ -921,6 +932,81 @@ function closeTrackActions() {
     }
     syncTelegramBackButton();
 }
+
+(function bindTrackActionsSheetGestures() {
+    const sheet = document.getElementById('trackActionsSheet');
+    if (!sheet) return;
+    if (typeof bindMouseSheetDrag === 'function') {
+        bindMouseSheetDrag(sheet, () => isTrackActionsOpen, closeTrackActions);
+    }
+
+    let startY = 0;
+    let startTime = 0;
+    let deltaY = 0;
+    let active = false;
+    let dragging = false;
+    let rafId = null;
+
+    function renderFrame() {
+        rafId = null;
+        if (!dragging) return;
+        sheet.style.transform = `translate3d(0, ${Math.max(0, deltaY)}px, 0)`;
+    }
+
+    sheet.addEventListener('touchstart', (e) => {
+        if (!isTrackActionsOpen || e.touches.length !== 1) return;
+        if (sheet.scrollTop > 0 && !e.target.closest('.settings-header, .settings-handle')) return;
+        startY = e.touches[0].clientY;
+        startTime = Date.now();
+        deltaY = 0;
+        active = true;
+        dragging = false;
+    }, { passive: true });
+
+    sheet.addEventListener('touchmove', (e) => {
+        if (!active) return;
+        const dy = e.touches[0].clientY - startY;
+        if (!dragging) {
+            if (dy < 8) {
+                if (dy < -8) active = false;
+                return;
+            }
+            if (sheet.scrollTop > 0 && !e.target.closest('.settings-header, .settings-handle')) {
+                active = false;
+                return;
+            }
+            dragging = true;
+            sheet.classList.add('dragging');
+        }
+        if (e.cancelable) e.preventDefault();
+        deltaY = Math.max(0, dy);
+        if (rafId === null) rafId = requestAnimationFrame(renderFrame);
+    }, { passive: false });
+
+    function finishSwipe() {
+        if (!active) return;
+        active = false;
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        if (!dragging) return;
+        dragging = false;
+        sheet.classList.remove('dragging');
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const vy = deltaY / elapsed;
+        if (deltaY > 75 || (deltaY > 36 && vy > 0.45)) {
+            haptic('light');
+            closeTrackActions();
+        } else {
+            sheet.style.transform = '';
+        }
+        deltaY = 0;
+    }
+
+    sheet.addEventListener('touchend', finishSwipe, { passive: true });
+    sheet.addEventListener('touchcancel', finishSwipe, { passive: true });
+})();
 
 trackActionsCloseBtn.addEventListener('click', closeTrackActions);
 trackActionsBackdrop.addEventListener('click', (e) => {
