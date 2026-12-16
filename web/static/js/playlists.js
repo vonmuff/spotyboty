@@ -1302,7 +1302,9 @@ async function shareTrackByFileId(fileId) {
     haptic('light');
 
     // 1. Нативная отправка аудио-трека с кнопкой «Listen in SpotyBoty» (Telegram Bot API 8.0+ tg.shareMessage)
-    if (tg && typeof tg.shareMessage === 'function' && tg.initData) {
+    // На Linux tdesktop tg.shareMessage крашит/ломает WebKitGTK-окно, поэтому там используем стабильный t.me/share/url с OG-обложкой
+    const isLinuxTdesktop = Boolean(tg && tg.platform === 'tdesktop' && /Linux/i.test(navigator.userAgent || ''));
+    if (!isLinuxTdesktop && tg && typeof tg.shareMessage === 'function' && tg.initData) {
         try {
             const res = await fetch('/api/shared_track/prepare', {
                 method: 'POST',
