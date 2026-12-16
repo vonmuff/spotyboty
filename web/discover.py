@@ -54,7 +54,7 @@ MAX_DISCOVER_JOBS = 200
 _discover_jobs: dict[str, dict] = {}
 _active_user_urls: dict[tuple[int, str], str] = {}
 _recommend_refresh_cooldown: dict[int, float] = {}
-RECOMMEND_REFRESH_COOLDOWN_SEC = 8.0
+RECOMMEND_REFRESH_COOLDOWN_SEC = 2.5
 
 
 def _format_duration(sec: int) -> str:

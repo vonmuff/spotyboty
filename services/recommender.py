@@ -38,6 +38,12 @@ _RECOMMEND_CACHE: dict[tuple[int, str], tuple[float, list[dict]]] = {}
 _RECOMMEND_CACHE_TTL = 1800.0  # 30 минут
 _RECOMMEND_CACHE_MAX_ENTRIES = 120
 
+# История недавно показанных рекомендаций: user_id -> {track_id: shown_at_monotonic}
+_RECENTLY_SHOWN: dict[int, dict[str, float]] = {}
+_RECENTLY_SHOWN_TTL = 24 * 3600.0
+_RECENTLY_SHOWN_MAX_PER_USER = 120
+_RECENTLY_SHOWN_MAX_USERS = 200
+
 # Кэш соответствия имя артиста -> (deezer_artist_id, canonical_name)
 _ARTIST_ID_CACHE: dict[str, tuple[float, Optional[tuple[int, str]]]] = {}
 _ARTIST_CACHE_TTL = 24 * 3600.0
@@ -138,22 +144,90 @@ async def _load_user_taste_profile(user_id: int) -> tuple[list[tuple[str, float]
             artist_weights[key] = artist_weights.get(key, 0.0) + recency * dur_factor
             artist_display.setdefault(key, primary)
 
-        # 3. Если истории мало (< 3 артистов) — дополняем артистами из библиотеки пользователя
-        if len(artist_weights) < 3:
-            for idx, (_title, performer) in enumerate(pl_rows[:80]):
+        # 3. Если в истории меньше 12 артистов — дополняем артистами из библиотеки пользователя
+        if len(artist_weights) < 12:
+            for idx, (_title, performer) in enumerate(pl_rows[:120]):
                 primary = extract_primary_artist(performer or "")
                 key = normalize_key(primary)
                 if not key or key in ("spotify", "youtube", "youtube music", "deezer", "unknown"):
                     continue
                 if find_blacklisted_artist(primary):
                     continue
-                weight = 0.65 * math.exp(-idx / 40.0)
+                weight = 0.65 * math.exp(-idx / 45.0)
                 artist_weights[key] = artist_weights.get(key, 0.0) + weight
                 artist_display.setdefault(key, primary)
 
     ranked = sorted(artist_weights.items(), key=lambda kv: kv[1], reverse=True)
-    seed_artists = [(artist_display[k], w) for k, w in ranked[:6]]
-    return seed_artists, owned_keys
+    seed_pool = [(artist_display[k], w) for k, w in ranked[:25]]
+    return seed_pool, owned_keys
+
+
+def sample_seed_artists(
+    seed_pool: list[tuple[str, float]],
+    k: int = 6,
+    diversify: bool = False,
+    rng: Optional[random.Random] = None,
+) -> list[tuple[str, float]]:
+    """
+    Взвешенная выборка сидов без повторов из широкого профиля пользователя (до 25 артистов).
+    - diversify=False: закрепляет топ-2..3 любимых артистов + добирает остальных взвешенно.
+    - diversify=True (при нажатии ↻): сэмплирует всех k со сглаженными весами (w^0.65).
+    """
+    if len(seed_pool) <= k:
+        return list(seed_pool)
+
+    r = rng or random.Random()
+    selected: list[tuple[str, float]] = []
+    remaining = list(seed_pool)
+
+    if not diversify:
+        pinned = min(3, k, len(remaining))
+        selected.extend(remaining[:pinned])
+        remaining = remaining[pinned:]
+
+    power = 0.65 if diversify else 0.85
+    while len(selected) < k and remaining:
+        weights = [max(0.05, w) ** power for _, w in remaining]
+        total = sum(weights)
+        pick = r.uniform(0.0, total)
+        acc = 0.0
+        chosen_idx = 0
+        for idx, wt in enumerate(weights):
+            acc += wt
+            if acc >= pick:
+                chosen_idx = idx
+                break
+        selected.append(remaining.pop(chosen_idx))
+
+    return selected
+
+
+def _get_recently_shown_ids(user_id: int) -> set[str]:
+    now = time.monotonic()
+    bucket = _RECENTLY_SHOWN.get(user_id)
+    if not bucket:
+        return set()
+    expired = [tid for tid, ts in bucket.items() if now - ts > _RECENTLY_SHOWN_TTL]
+    for tid in expired:
+        bucket.pop(tid, None)
+    return set(bucket.keys())
+
+
+def _mark_recently_shown(user_id: int, items: list[dict]) -> None:
+    if not items:
+        return
+    now = time.monotonic()
+    if len(_RECENTLY_SHOWN) >= _RECENTLY_SHOWN_MAX_USERS and user_id not in _RECENTLY_SHOWN:
+        _RECENTLY_SHOWN.clear()
+    bucket = _RECENTLY_SHOWN.setdefault(user_id, {})
+    for item in items:
+        tid = str(item.get("id") or "")
+        if tid:
+            bucket[tid] = now
+    if len(bucket) > _RECENTLY_SHOWN_MAX_PER_USER:
+        oldest = sorted(bucket.items(), key=lambda kv: kv[1])[: len(bucket) - _RECENTLY_SHOWN_MAX_PER_USER]
+        for tid, _ in oldest:
+            bucket.pop(tid, None)
 
 
 async def _deezer_get_json(session: aiohttp.ClientSession, path: str, params: Optional[dict] = None) -> Optional[dict]:
@@ -316,13 +390,17 @@ def rank_and_select_candidates(
     vibe: str = "for_you",
     limit: int = 10,
     max_per_artist: int = 2,
+    exclude_ids: Optional[set[str]] = None,
+    jitter_scale: float = 0.45,
     rng: Optional[random.Random] = None,
 ) -> list[dict]:
     """
     Чистая функция ранжирования и фильтрации (удобно покрывать юнит-тестами).
-    Убирает дубли из библиотеки, блэклист, ограничивает повторы артистов и формирует `reason`.
+    Убирает дубли из библиотеки, блэклист, недавно показанные `exclude_ids`,
+    ограничивает повторы артистов и формирует `reason`.
     """
     r = rng or random.Random()
+    excluded = exclude_ids or set()
     seen_ids: set[str] = set()
     seen_title_keys: set[str] = set()
     scored: list[tuple[float, dict]] = []
@@ -333,7 +411,7 @@ def rank_and_select_candidates(
         performer = (c.get("performer") or "").strip()
         if not tid or not title or not performer:
             continue
-        if tid in seen_ids:
+        if tid in seen_ids or tid in excluded:
             continue
         if find_blacklisted_artist(performer):
             continue
@@ -359,7 +437,7 @@ def rank_and_select_candidates(
             bpm=bpm,
             rank=rank,
             release_date=release_date,
-            jitter=r.uniform(0.0, 0.35),
+            jitter=r.uniform(0.0, max(0.0, jitter_scale)),
         )
         out = dict(c)
         out["score"] = round(final_score, 3)
@@ -412,14 +490,17 @@ async def get_recommendations_for_user(
                 "cached": True,
             }
 
-    seed_artists, owned_keys = await _load_user_taste_profile(user_id)
-    if not seed_artists:
+    seed_pool, owned_keys = await _load_user_taste_profile(user_id)
+    if not seed_pool:
         return {
             "vibe": vibe,
             "seed_artists": [],
             "items": [],
             "cached": False,
         }
+
+    seed_artists = sample_seed_artists(seed_pool, k=6, diversify=refresh)
+    recently_shown = _get_recently_shown_ids(user_id)
 
     timeout = aiohttp.ClientTimeout(total=10, connect=4)
     connector = aiohttp.TCPConnector(limit=12)
@@ -481,9 +562,24 @@ async def get_recommendations_for_user(
                     if seed_name not in entry["seeds"]:
                         entry["seeds"].append(seed_name)
 
-        # Берём топ-10 похожих артистов (для discovery — чуть глубже, со смещением)
+        # Берём 10 похожих артистов: при refresh перемешиваем внутри топ-24 для свежести
         ranked_rel = sorted(related_graph.values(), key=lambda x: x["score"], reverse=True)
-        if vibe == "discovery" and len(ranked_rel) > 10:
+        if refresh and len(ranked_rel) > 10:
+            rel_pool = ranked_rel[:24]
+            sampled_rel: list[dict] = []
+            while len(sampled_rel) < 10 and rel_pool:
+                wts = [max(0.1, x["score"]) ** 0.7 for x in rel_pool]
+                pick = random.uniform(0.0, sum(wts))
+                acc = 0.0
+                c_idx = 0
+                for idx_r, wt in enumerate(wts):
+                    acc += wt
+                    if acc >= pick:
+                        c_idx = idx_r
+                        break
+                sampled_rel.append(rel_pool.pop(c_idx))
+            target_artists = sampled_rel
+        elif vibe == "discovery" and len(ranked_rel) > 10:
             target_artists = ranked_rel[3:13]
         else:
             target_artists = ranked_rel[:10]
@@ -496,9 +592,9 @@ async def get_recommendations_for_user(
                 "cached": False,
             }
 
-        # 3. Параллельно забираем топ-треки выбранных похожих артистов
+        # 3. Параллельно забираем до 15 топ-треков у каждого похожего артиста (глубже пул для ротации)
         top_lists = await asyncio.gather(
-            *(_fetch_artist_top_tracks(session, a["id"], limit=5) for a in target_artists),
+            *(_fetch_artist_top_tracks(session, a["id"], limit=15) for a in target_artists),
             return_exceptions=True,
         )
 
@@ -539,9 +635,11 @@ async def get_recommendations_for_user(
                     "seed_sources": artist_info["seeds"],
                 })
 
-        # 4. Для chill / energy / discovery дотягиваем BPM и release_date у топ-16 кандидатов
+        # 4. Для chill / energy / discovery дотягиваем BPM и release_date у топ-18 ещё не показанных кандидатов
         if vibe in ("chill", "energy", "discovery") and raw_candidates:
-            prelim = sorted(raw_candidates, key=lambda x: x["graph_score"], reverse=True)[:16]
+            fresh_pool = [c for c in raw_candidates if str(c["id"]) not in recently_shown]
+            pool_for_bpm = fresh_pool if len(fresh_pool) >= 8 else raw_candidates
+            prelim = sorted(pool_for_bpm, key=lambda x: x["graph_score"], reverse=True)[:18]
             details = await asyncio.gather(
                 *(_enrich_track_audio_features(session, int(c["id"])) for c in prelim),
                 return_exceptions=True,
@@ -552,13 +650,31 @@ async def get_recommendations_for_user(
                     if isrc and not cand.get("isrc"):
                         cand["isrc"] = isrc
 
+    jitter_scale = 1.25 if refresh else 0.55
     items = rank_and_select_candidates(
         candidates=raw_candidates,
         owned_keys=owned_keys,
         vibe=vibe,
         limit=max(limit, 12),
         max_per_artist=2,
+        exclude_ids=recently_shown,
+        jitter_scale=jitter_scale,
     )
+
+    # Если пул свежих треков исчерпан — мягко сбрасываем историю показа и делаем новый круг
+    if len(items) < min(limit, 5) and recently_shown:
+        _RECENTLY_SHOWN.pop(user_id, None)
+        items = rank_and_select_candidates(
+            candidates=raw_candidates,
+            owned_keys=owned_keys,
+            vibe=vibe,
+            limit=max(limit, 12),
+            max_per_artist=2,
+            exclude_ids=None,
+            jitter_scale=1.4,
+        )
+
+    _mark_recently_shown(user_id, items[:limit])
 
     if len(_RECOMMEND_CACHE) >= _RECOMMEND_CACHE_MAX_ENTRIES:
         _RECOMMEND_CACHE.clear()

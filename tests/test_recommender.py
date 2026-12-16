@@ -118,6 +118,30 @@ class RecommenderEngineTests(unittest.TestCase):
         self.assertIn("86 BPM", chill[0]["reason"])
         self.assertIn("132 BPM", energy[0]["reason"])
 
+    def test_exclude_ids_and_weighted_seed_sampling(self):
+        candidates = [
+            {"id": "100", "title": "Seen Track", "performer": "Artist A", "graph_score": 9.0, "rank": 500000},
+            {"id": "101", "title": "Fresh Track", "performer": "Artist B", "graph_score": 4.0, "rank": 500000},
+        ]
+        with patch.object(rec, "find_blacklisted_artist", return_value=None):
+            res = rec.rank_and_select_candidates(
+                candidates,
+                owned_keys=set(),
+                exclude_ids={"100"},
+                rng=random.Random(7),
+            )
+        self.assertEqual([x["id"] for x in res], ["101"])
+
+        pool = [(f"Artist {i}", float(20 - i)) for i in range(15)]
+        picked_default = rec.sample_seed_artists(pool, k=6, diversify=False, rng=random.Random(1))
+        picked_refresh = rec.sample_seed_artists(pool, k=6, diversify=True, rng=random.Random(99))
+        self.assertEqual(len(picked_default), 6)
+        self.assertEqual(len(picked_refresh), 6)
+        # Без diversify топ-3 всегда закреплены
+        self.assertEqual([n for n, _ in picked_default[:3]], ["Artist 0", "Artist 1", "Artist 2"])
+        # Все выбранные сиды уникальны
+        self.assertEqual(len({n for n, _ in picked_refresh}), 6)
+
 
 if __name__ == "__main__":
     unittest.main()
