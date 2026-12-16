@@ -7,7 +7,10 @@
     const hintEl = document.getElementById('introHint');
     const hintTextEl = document.getElementById('introHintText');
 
-    if (!stageEl || !canvasEl || !graphLayerEl) return;
+    if (!stageEl || !canvasEl || !graphLayerEl) {
+        if (typeof window.signalAppReady === 'function') window.signalAppReady();
+        return;
+    }
 
     // Пропускаем заставку, если Mini App открыт по invite-ссылке в Jam-комнату или по ссылке на трек
     const sp = new URLSearchParams(window.location.search);
@@ -23,6 +26,7 @@
         || sp.has('track')
     ) {
         stageEl.remove();
+        if (typeof window.signalAppReady === 'function') window.signalAppReady();
         return;
     }
 
@@ -333,9 +337,37 @@
         }
     }
 
+    let introRevealed = false;
+    let revealGuardTimer = null;
+
+    function revealIntro() {
+        if (introRevealed || dismissed) return;
+        introRevealed = true;
+        if (revealGuardTimer) {
+            clearTimeout(revealGuardTimer);
+            revealGuardTimer = null;
+        }
+        graphBuiltAt = performance.now();
+        stageEl.classList.add('open');
+        scheduleHint();
+        if (!rafId) {
+            rafId = requestAnimationFrame(renderFrame);
+        }
+        if (typeof window.signalAppReady === 'function') {
+            requestAnimationFrame(() => window.signalAppReady());
+        }
+    }
+
     function dismissIntro(afterCb) {
         if (dismissed) return;
         dismissed = true;
+        if (revealGuardTimer) {
+            clearTimeout(revealGuardTimer);
+            revealGuardTimer = null;
+        }
+        if (typeof window.signalAppReady === 'function') {
+            window.signalAppReady();
+        }
         if (hintTimer) {
             clearTimeout(hintTimer);
             hintTimer = null;
@@ -363,69 +395,167 @@
         }, 360);
     }
 
-    function loadInitialFromCache() {
+    function getCachedStatsTracks() {
         try {
             const raw = localStorage.getItem(STATS_CACHE_KEY);
             if (raw) {
                 const cached = JSON.parse(raw);
                 if (Array.isArray(cached) && cached.length >= 2) {
-                    buildGraphNodes(cached, 'stats');
-                    return true;
+                    return cached;
                 }
             }
         } catch (e) {}
-        return false;
+        return null;
     }
 
-    async function hydrateGraphData() {
-        if (navigator.onLine) {
-            try {
-                const headers = typeof authHeaders === 'function' ? authHeaders() : {};
-                let topTracks = [];
+    function hasFreshCovers(items) {
+        if (!Array.isArray(items) || !items.length) return false;
+        const withCover = items.slice(0, 7).filter(t => t && t.cover_url);
+        if (!withCover.length) return true;
+        return withCover.every(t => !isCoverUrlExpired(t.cover_url));
+    }
 
-                for (const period of ['30d', 'all']) {
-                    const res = await fetch(`/api/stats?period=${period}`, { headers, credentials: 'same-origin' });
-                    if (!res.ok) break;
-                    const data = await res.json();
-                    const inLib = (data.top_tracks || []).filter(t => t.in_library && t.file_id);
-                    if (inLib.length >= 2) {
-                        topTracks = inLib;
-                        break;
-                    }
-                    if (inLib.length > topTracks.length) topTracks = inLib;
+    function waitForGraphImages(timeoutMs = 1500) {
+        const imgs = Array.from(graphLayerEl.querySelectorAll('.sg-node-circle img'));
+        if (!imgs.length) return Promise.resolve();
+
+        const waiters = imgs.map((img) => new Promise((resolve) => {
+            const finish = () => resolve();
+            const decodeAndFinish = () => {
+                if (typeof img.decode === 'function') {
+                    img.decode().then(finish, finish);
+                } else {
+                    finish();
                 }
-
-                if (topTracks.length >= 2) {
-                    try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(topTracks.slice(0, 7))); } catch (e) {}
-                    if (!dismissed) buildGraphNodes(topTracks, 'stats');
-                    return;
+            };
+            if (img.complete) {
+                if (img.naturalWidth > 0) {
+                    decodeAndFinish();
+                } else {
+                    finish();
                 }
-            } catch (e) {}
-        }
-
-        const tryLibrary = () => {
-            if (dismissed) return true;
-            if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.length > 0) {
-                buildGraphNodes(allTracks.slice(0, 7), 'library');
-                return true;
+                return;
             }
-            return false;
-        };
+            img.addEventListener('load', decodeAndFinish, { once: true });
+            img.addEventListener('error', finish, { once: true });
+        }));
 
-        if (!tryLibrary()) {
-            let attempts = 0;
-            const poll = setInterval(() => {
-                attempts += 1;
-                if (tryLibrary() || dismissed) {
-                    clearInterval(poll);
-                } else if (attempts >= 8) {
-                    clearInterval(poll);
-                    if (!dismissed && nodes.length === 0) {
-                        buildGraphNodes([], 'onboarding');
-                    }
+        return Promise.race([
+            Promise.all(waiters),
+            new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+        ]);
+    }
+
+    async function fetchStatsTracks() {
+        if (!navigator.onLine) return [];
+        try {
+            const headers = typeof authHeaders === 'function' ? authHeaders() : {};
+            let topTracks = [];
+
+            for (const period of ['30d', 'all']) {
+                const res = await fetch(`/api/stats?period=${period}`, { headers, credentials: 'same-origin' });
+                if (!res.ok) break;
+                const data = await res.json();
+                const inLib = (data.top_tracks || []).filter(t => t.in_library && t.file_id);
+                if (inLib.length >= 2) {
+                    topTracks = inLib;
+                    break;
                 }
-            }, 150);
+                if (inLib.length > topTracks.length) topTracks = inLib;
+            }
+
+            if (topTracks.length >= 2) {
+                try { localStorage.setItem(STATS_CACHE_KEY, JSON.stringify(topTracks.slice(0, 7))); } catch (e) {}
+            }
+            return topTracks;
+        } catch (e) {
+            return [];
         }
+    }
+
+    async function bootIntro() {
+        if (forceOnboardingPreview) {
+            buildGraphNodes([], 'onboarding');
+            revealIntro();
+            return;
+        }
+
+        const cached = getCachedStatsTracks();
+
+        // Не держим нативный Telegram skeleton дольше 1.8 сек даже при медленной сети
+        revealGuardTimer = setTimeout(() => {
+            if (!dismissed && nodes.length === 0) {
+                if (cached) {
+                    buildGraphNodes(cached, 'stats');
+                } else if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.length > 0) {
+                    buildGraphNodes(allTracks.slice(0, 7), 'library');
+                }
+            }
+            revealIntro();
+        }, 1800);
+
+        // Быстрый путь: кэш есть и подписи обложек ещё валидны — грузим и декодируем иконки, пока висит нативный skeleton
+        if (cached && hasFreshCovers(cached)) {
+            buildGraphNodes(cached, 'stats');
+            await waitForGraphImages(1400);
+            revealIntro();
+
+            // В фоне тихо освежаем статистику на случай новых прослушиваний
+            fetchStatsTracks().then((fresh) => {
+                if (!dismissed && fresh.length >= 2) {
+                    buildGraphNodes(fresh, 'stats');
+                }
+            });
+            return;
+        }
+
+        // Холодный путь: кэша нет или ссылки обложек протухли — сначала запрашиваем свежую статистику
+        const topTracks = await fetchStatsTracks();
+        if (dismissed) return;
+
+        if (topTracks.length >= 2) {
+            buildGraphNodes(topTracks, 'stats');
+            await waitForGraphImages(1200);
+            revealIntro();
+            return;
+        }
+
+        // Fallback 1: библиотека уже загружена (например, из IndexedDB snapshot)
+        if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.length > 0) {
+            buildGraphNodes(allTracks.slice(0, 7), 'library');
+            await waitForGraphImages(1000);
+            revealIntro();
+            return;
+        }
+
+        // Fallback 2: если был кэш (например, офлайн с протухшими URL)
+        if (cached) {
+            buildGraphNodes(cached, 'stats');
+            revealIntro();
+            return;
+        }
+
+        // Fallback 3: ждём подгрузку allTracks, иначе онбординг
+        let attempts = 0;
+        const poll = setInterval(async () => {
+            attempts += 1;
+            if (dismissed) {
+                clearInterval(poll);
+                return;
+            }
+            if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.length > 0) {
+                clearInterval(poll);
+                buildGraphNodes(allTracks.slice(0, 7), 'library');
+                await waitForGraphImages(900);
+                revealIntro();
+            } else if (attempts >= 8) {
+                clearInterval(poll);
+                if (!dismissed && nodes.length === 0) {
+                    buildGraphNodes([], 'onboarding');
+                }
+                revealIntro();
+            }
+        }, 150);
     }
 
     stageEl.addEventListener('pointerdown', (e) => {
@@ -462,23 +592,5 @@
 
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
-
-    if (forceOnboardingPreview) {
-        buildGraphNodes([], 'onboarding');
-        stageEl.classList.add('open');
-        scheduleHint();
-        rafId = requestAnimationFrame(renderFrame);
-        return;
-    }
-
-    if (!loadInitialFromCache()) {
-        if (typeof allTracks !== 'undefined' && Array.isArray(allTracks) && allTracks.length > 0) {
-            buildGraphNodes(allTracks.slice(0, 7), 'library');
-        }
-    }
-
-    stageEl.classList.add('open');
-    scheduleHint();
-    rafId = requestAnimationFrame(renderFrame);
-    hydrateGraphData();
+    bootIntro();
 })();

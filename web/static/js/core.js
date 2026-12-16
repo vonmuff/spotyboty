@@ -1,6 +1,20 @@
 const tg = window.Telegram.WebApp;
-tg.ready();
 tg.expand();
+
+let _tgReadySignaled = false;
+window.signalAppReady = function signalAppReady() {
+    if (_tgReadySignaled) return;
+    _tgReadySignaled = true;
+    try { tg.ready(); } catch (e) {}
+};
+
+// Если экран-заставка с графом отсутствует, сообщаем Telegram о готовности сразу.
+// Иначе intro.js вызовет signalAppReady() после предзагрузки обложек (с резервным таймаутом).
+if (!document.getElementById('introStage')) {
+    window.signalAppReady();
+} else {
+    setTimeout(window.signalAppReady, 2200);
+}
 
 const SETTINGS_STORAGE_KEY = 'spotyboty_settings_v1';
 const LAST_TRACK_STORAGE_KEY = 'spotyboty_last_track_v1';
