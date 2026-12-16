@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta
 import hashlib
 import hmac
+import html
 import json
 import logging
 import os
@@ -613,6 +614,126 @@ async def save_shared_track(request):
 
     notify_user_playlist_updated(user_id, action="added", file_id=file_id)
     return web.json_response({"ok": True, "file_id": file_id})
+
+
+@routes.get('/t/{share_id}/cover.jpg')
+async def shared_track_og_cover(request):
+    """Публичная обложка для OpenGraph-превью в Telegram-чатах (не протухает по HMAC exp)."""
+    raw_id = (request.match_info.get('share_id') or '').strip()
+    if not raw_id.isdigit():
+        return web.Response(status=404)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute("SELECT file_id FROM playlist WHERE rowid = ? LIMIT 1", (int(raw_id),)) as cur:
+            row = await cur.fetchone()
+    if not row or not row[0]:
+        return web.Response(status=404)
+
+    cover_path = get_cover_cache_path(row[0])
+    if not os.path.exists(cover_path):
+        fallback_icon = os.path.join(WEB_STATIC_DIR, "icon-512.png")
+        if os.path.exists(fallback_icon):
+            return web.FileResponse(fallback_icon, headers={"Cache-Control": "public, max-age=86400"})
+        return web.Response(status=404)
+
+    return web.FileResponse(
+        cover_path,
+        headers={
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+@routes.get('/t/{share_id}')
+async def shared_track_og_page(request):
+    """OpenGraph-страница для красивого превью трека с обложкой в Telegram и перехода в Mini App."""
+    global _bot_username_cache
+    raw_id = (request.match_info.get('share_id') or '').strip()
+    if not raw_id.isdigit():
+        return web.HTTPFound("/")
+    row_id = int(raw_id)
+
+    async with aiosqlite.connect(DB_PATH) as conn:
+        await conn.execute("PRAGMA busy_timeout=5000")
+        async with conn.execute(
+            """
+            SELECT p.file_id,
+                   COALESCE(p.title, t.title),
+                   COALESCE(p.performer, t.performer)
+            FROM playlist p
+            LEFT JOIN tracks t ON p.file_id = t.file_id
+            WHERE p.rowid = ?
+            LIMIT 1
+            """,
+            (row_id,),
+        ) as cur:
+            row = await cur.fetchone()
+
+    if not row or not row[0]:
+        return web.HTTPFound("/")
+
+    _fid, raw_title, raw_performer = row
+    title = (raw_title or "Track").strip()
+    performer = (raw_performer or "SpotyBoty").strip()
+
+    if _bot_username_cache is None and bot_instance:
+        try:
+            me = await bot_instance.get_me()
+            _bot_username_cache = me.username or ""
+        except Exception:
+            _bot_username_cache = ""
+
+    bot_user = (_bot_username_cache or "").strip()
+    tg_url = f"https://t.me/{bot_user}?startapp=track_{row_id}" if bot_user else f"{WEBAPP_URL}/?track={row_id}"
+    cover_url = f"{WEBAPP_URL}/t/{row_id}/cover.jpg"
+    page_url = f"{WEBAPP_URL}/t/{row_id}"
+
+    esc_title = html.escape(title, quote=True)
+    esc_perf = html.escape(performer, quote=True)
+    esc_tg = html.escape(tg_url, quote=True)
+    esc_cover = html.escape(cover_url, quote=True)
+    esc_page = html.escape(page_url, quote=True)
+
+    page_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc_perf} — {esc_title} | SpotyBoty</title>
+<meta property="og:type" content="music.song">
+<meta property="og:site_name" content="SpotyBoty">
+<meta property="og:title" content="{esc_title}">
+<meta property="og:description" content="{esc_perf} · Listen in SpotyBoty">
+<meta property="og:url" content="{esc_page}">
+<meta property="og:image" content="{esc_cover}">
+<meta property="og:image:width" content="400">
+<meta property="og:image:height" content="400">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{esc_title}">
+<meta name="twitter:description" content="{esc_perf}">
+<meta name="twitter:image" content="{esc_cover}">
+<style>
+body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c0c0f;color:#fff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px}}
+.card{{max-width:320px;width:100%;padding:24px;border-radius:20px;background:#16161d;border:1px solid rgba(255,255,255,.1)}}
+img{{width:160px;height:160px;border-radius:14px;object-fit:cover;margin-bottom:14px}}
+h1{{font-size:18px;margin:0 0 6px}}
+p{{font-size:14px;color:#9ca3af;margin:0 0 18px}}
+a{{display:inline-block;padding:11px 22px;border-radius:999px;background:#74d4a7;color:#11111b;font-weight:700;text-decoration:none;font-size:14px}}
+</style>
+<script>window.location.replace({json.dumps(tg_url)});</script>
+</head>
+<body>
+<div class="card">
+<img src="{esc_cover}" alt="">
+<h1>{esc_title}</h1>
+<p>{esc_perf}</p>
+<a href="{esc_tg}">Open in SpotyBoty</a>
+</div>
+</body>
+</html>"""
+    return web.Response(text=page_html, content_type="text/html", charset="utf-8")
 
 
 @routes.get('/api/track/loudness')

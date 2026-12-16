@@ -1297,17 +1297,7 @@ async function shareTrackByFileId(fileId) {
     const shareId = getTrackShareId(track);
     if (!shareId) return;
 
-    let botUsername = (typeof roomConfigCache !== 'undefined' && roomConfigCache?.bot_username) || '';
-    if (!botUsername && typeof fetchRoomConfig === 'function') {
-        try {
-            const cfg = await fetchRoomConfig();
-            botUsername = cfg?.bot_username || '';
-        } catch (e) {}
-    }
-
-    const shareLink = botUsername
-        ? `https://t.me/${botUsername}?startapp=track_${shareId}`
-        : `${window.location.origin}/?track=${shareId}`;
+    const shareLink = `${window.location.origin}/t/${shareId}`;
     const label = `🎧 ${track.performer || 'Spotify'} — ${track.title || track.name || 'Track'}`;
     const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareLink)}&text=${encodeURIComponent(label)}`;
 
