@@ -373,16 +373,15 @@ body.is-desktop .desktop-search-wrap .search-box {
 
 .empty-cta-btn {
     margin-top: 16px;
-    padding: 11px 20px;
-    border-radius: 99px;
+    padding: 12px 20px;
+    border-radius: 10px;
     border: none;
     background: var(--accent);
     color: var(--accent-fg);
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 35%, transparent);
-    transition: transform 0.12s ease, background 0.2s ease;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
 }
 
 .empty-cta-btn:active {
@@ -1062,8 +1061,7 @@ body.has-player .undo-toast {
     bottom: 0;
     width: 0%;
     border-radius: 999px;
-    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
-    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--accent);
     will-change: width;
 }
 
@@ -2030,16 +2028,12 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
 }
 
 .fp-ctrl-btn.play-pause {
-    width: 66px;
-    height: 66px;
+    width: 64px;
+    height: 64px;
     background: var(--accent);
     color: var(--accent-fg);
-    box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 42%, transparent);
-    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.3s ease;
-}
-
-.fp-ctrl-btn.play-pause.is-playing {
-    animation: playGlow 2.4s ease-in-out infinite;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
 }
 
 .fp-ctrl-btn.play-pause:active {
@@ -2634,43 +2628,25 @@ body.settings-open {
 
 .stats-hero {
     position: relative;
-    overflow: hidden;
-    border-radius: 18px;
-    padding: 18px 18px 16px;
-    background: linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--accent) 88%, #000000 12%) 0%,
-        color-mix(in srgb, var(--accent) 52%, #1d1b3a 48%) 100%
-    );
-    color: #ffffff;
-    box-shadow: 0 12px 28px color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-.stats-hero::after {
-    content: '';
-    position: absolute;
-    width: 140px;
-    height: 140px;
-    right: -32px;
-    top: -38px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.14);
-    pointer-events: none;
+    border-radius: 16px;
+    padding: 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
 }
 
 .stats-hero-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.9px;
-    text-transform: uppercase;
-    opacity: 0.85;
-    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
 }
 
 .stats-hero-value {
-    font-size: 30px;
-    font-weight: 800;
-    letter-spacing: -0.6px;
+    font-size: 32px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
     line-height: 1.1;
     margin-bottom: 12px;
 }
@@ -2684,12 +2660,14 @@ body.settings-open {
 .stats-pill {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     font-size: 12px;
-    font-weight: 600;
-    padding: 5px 10px;
-    border-radius: 99px;
-    background: rgba(0, 0, 0, 0.26);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--surface-chip);
 }
 
 .stats-card {
@@ -2751,7 +2729,7 @@ body.settings-open {
 .stats-bar-fill {
     height: 100%;
     border-radius: 99px;
-    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+    background: var(--accent);
     transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2834,11 +2812,12 @@ body.settings-open {
 
 .stats-track-badge {
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     padding: 3px 8px;
-    border-radius: 99px;
+    border-radius: 6px;
     flex-shrink: 0;
 }
 
@@ -2848,15 +2827,6 @@ body.settings-open {
     color: var(--text-secondary);
     font-size: 14px;
     line-height: 1.5;
-}
-
-@keyframes playGlow {
-    0%, 100% {
-        box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 42%, transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
-    }
-    50% {
-        box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 58%, transparent), 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent);
-    }
 }
 
 /* ===== Listening Rooms (Elixir Jam) ===== */
