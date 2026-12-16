@@ -1137,7 +1137,9 @@ async function loadPlaylist() {
             renderTracks({ animateEntrance: !renderedFromSnapshot });
         }
         preloadAllTrackCovers(allTracks);
-        restoreLastTrackIfEnabled();
+        if (!getStartupSharedTrackId()) {
+            restoreLastTrackIfEnabled();
+        }
         startPlaylistLiveSync();
         checkStartupSharedTrack();
     } catch (err) {
@@ -1481,6 +1483,19 @@ async function checkStartupSharedTrack() {
         }
         if (typeof playTrackById === 'function') {
             playTrackById(track.file_id, existsInLib);
+            // Если WebView (iOS / Desktop) заблокировал автоплей до первого касания —
+            // подхватим воспроизведение на первом же тапе по экрану
+            setTimeout(() => {
+                if (audio && audio.paused && currentFileId === track.file_id) {
+                    const resumeOnFirstTap = () => {
+                        document.removeEventListener('pointerdown', resumeOnFirstTap, true);
+                        if (audio && audio.paused && currentFileId === track.file_id) {
+                            audio.play().catch(() => {});
+                        }
+                    };
+                    document.addEventListener('pointerdown', resumeOnFirstTap, { capture: true, once: true });
+                }
+            }, 350);
         }
     } catch (e) {}
 }

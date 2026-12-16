@@ -658,7 +658,7 @@ async def prepare_shared_track_message(request):
     bot_user = (_bot_username_cache or "").strip()
     tg_url = f"https://t.me/{bot_user}?startapp=track_{row_id}" if bot_user else f"{WEBAPP_URL}/t/{row_id}"
     markup = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎧 Listen in SpotyBoty", url=tg_url)]
+        [InlineKeyboardButton(text="Listen in SpotyBoty", url=tg_url)]
     ])
     result = InlineQueryResultCachedAudio(
         id=f"track_{row_id}_{int(time.time())}",
