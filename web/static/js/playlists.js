@@ -373,6 +373,8 @@ function animateTabSwipeSwitch(targetPlId, direction) {
 document.addEventListener('touchstart', (e) => {
     if (userPlaylists.length === 0) return;
     if (isFullPlayerOpen || isSettingsOpen || isStatsOpen || isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen || isTrackPlaylistsModalOpen || isTrackActionsOpen) return;
+    if ((typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen) || (typeof isRoomModalOpen !== 'undefined' && isRoomModalOpen)) return;
+    if (document.body.classList.contains('settings-open') || document.getElementById('introStage')) return;
     if (e.touches.length !== 1) return;
     if (e.target.closest('.header, .player-bar, .seek-wrapper, .undo-toast, .drag-handle, input, button')) return;
     if (userSettings.swipeMode === 'tracks' && e.target.closest('.track-swipe-wrap')) return;
@@ -479,6 +481,8 @@ window.addEventListener('wheel', (e) => {
     }
 
     if (isSettingsOpen || isStatsOpen || isRoomModalOpen || isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen || isTrackPlaylistsModalOpen || isTrackActionsOpen) return;
+    if (typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen) return;
+    if (document.body.classList.contains('settings-open') || document.getElementById('introStage')) return;
     if (!isFullPlayerOpen && e.target.closest('.playlist-tabs')) return;
 
     const absX = Math.abs(e.deltaX);
@@ -927,6 +931,14 @@ trackActPlaylistBtn.addEventListener('click', () => {
     closeTrackActions();
     if (fid) openTrackPlaylistsModal(fid);
 });
+const trackActShareBtn = document.getElementById('trackActShareBtn');
+if (trackActShareBtn) {
+    trackActShareBtn.addEventListener('click', () => {
+        const fid = trackActionsTargetFileId;
+        closeTrackActions();
+        if (fid) shareTrackByFileId(fid);
+    });
+}
 trackActSendBtn.addEventListener('click', () => {
     const fid = trackActionsTargetFileId;
     closeTrackActions();
@@ -1041,6 +1053,7 @@ async function loadPlaylist() {
         preloadAllTrackCovers(allTracks);
         restoreLastTrackIfEnabled();
         startPlaylistLiveSync();
+        checkStartupSharedTrack();
     } catch (err) {
         clearTimeout(skeletonTimer);
         if (renderedFromSnapshot) {
@@ -1179,6 +1192,200 @@ function preloadAllTrackCovers(tracks, forcedWidth = null) {
         queued += 1;
     }
     pumpCoverPreloadQueue();
+}
+
+function getTrackShareId(track) {
+    if (!track) return '';
+    if (track.share_id) return String(track.share_id);
+    try {
+        const parsed = new URL(track.stream_url || '', window.location.origin);
+        const id = parsed.searchParams.get('id');
+        if (id && /^\d+$/.test(id)) return id;
+    } catch (e) {}
+    return '';
+}
+
+async function shareTrackByFileId(fileId) {
+    const track = allTracks.find((t) => t.file_id === fileId);
+    if (!track) return;
+    const shareId = getTrackShareId(track);
+    if (!shareId) return;
+
+    let botUsername = (typeof roomConfigCache !== 'undefined' && roomConfigCache?.bot_username) || '';
+    if (!botUsername && typeof fetchRoomConfig === 'function') {
+        try {
+            const cfg = await fetchRoomConfig();
+            botUsername = cfg?.bot_username || '';
+        } catch (e) {}
+    }
+
+    const shareLink = botUsername
+        ? `https://t.me/${botUsername}?startapp=track_${shareId}`
+        : `${window.location.origin}/?track=${shareId}`;
+    const label = `🎧 ${track.performer || 'Spotify'} — ${track.title || track.name || 'Track'}`;
+    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareLink)}&text=${encodeURIComponent(label)}`;
+
+    haptic('light');
+    if (tg && typeof tg.openTelegramLink === 'function' && tg.initData) {
+        tg.openTelegramLink(tgShareUrl);
+    } else if (navigator.share) {
+        navigator.share({ title: label, url: shareLink }).catch(() => {});
+    } else {
+        try {
+            await navigator.clipboard.writeText(shareLink);
+            if (typeof showUndoToast === 'function') {
+                showUndoToast('Track link copied!', null);
+            }
+        } catch (e) {
+            window.open(tgShareUrl, '_blank');
+        }
+    }
+}
+
+let startupSharedTrackChecked = false;
+let currentSharedTrack = null;
+
+function getStartupSharedTrackId() {
+    const sp = new URLSearchParams(window.location.search);
+    const candidates = [
+        tg?.initDataUnsafe?.start_param,
+        sp.get('tgWebAppStartParam'),
+        sp.get('startapp'),
+    ];
+    if (tg?.initData) {
+        try {
+            candidates.push(new URLSearchParams(tg.initData).get('start_param'));
+        } catch (e) {}
+    }
+    if (window.location.hash && window.location.hash.length > 1) {
+        try {
+            const hp = new URLSearchParams(window.location.hash.slice(1));
+            candidates.push(hp.get('tgWebAppStartParam'));
+            const hd = hp.get('tgWebAppData');
+            if (hd) candidates.push(new URLSearchParams(hd).get('start_param'));
+        } catch (e) {}
+    }
+    for (const raw of candidates) {
+        if (!raw) continue;
+        const s = String(raw).trim();
+        if (s.startsWith('track_') && /^\d+$/.test(s.slice(6))) {
+            return s.slice(6);
+        }
+    }
+    const direct = (sp.get('track') || '').trim();
+    return /^\d+$/.test(direct) ? direct : '';
+}
+
+function hideSharedTrackBanner() {
+    const banner = document.getElementById('sharedTrackBanner');
+    if (banner) banner.style.display = 'none';
+    currentSharedTrack = null;
+}
+
+function showSharedTrackBanner(track) {
+    const banner = document.getElementById('sharedTrackBanner');
+    const coverEl = document.getElementById('sharedTrackCover');
+    const titleEl = document.getElementById('sharedTrackTitle');
+    const artistEl = document.getElementById('sharedTrackArtist');
+    const playBtn = document.getElementById('sharedTrackPlayBtn');
+    const saveBtn = document.getElementById('sharedTrackSaveBtn');
+    const closeBtn = document.getElementById('sharedTrackCloseBtn');
+    if (!banner || !track) return;
+
+    currentSharedTrack = track;
+    if (coverEl) {
+        coverEl.src = track.cover_url ? `${track.cover_url}&w=128` : '';
+        coverEl.style.visibility = track.cover_url ? 'visible' : 'hidden';
+    }
+    if (titleEl) titleEl.textContent = track.title || 'Track';
+    if (artistEl) artistEl.textContent = track.performer || 'Spotify';
+    if (saveBtn) {
+        saveBtn.disabled = Boolean(track.in_playlist);
+        saveBtn.textContent = track.in_playlist ? 'Saved ✓' : '+ Save';
+    }
+    banner.style.display = 'flex';
+
+    if (playBtn && !playBtn.dataset.bound) {
+        playBtn.dataset.bound = '1';
+        playBtn.addEventListener('click', () => {
+            if (!currentSharedTrack) return;
+            haptic('light');
+            if (typeof playTrackById === 'function') {
+                playTrackById(currentSharedTrack.file_id, false);
+            }
+        });
+    }
+    if (saveBtn && !saveBtn.dataset.bound) {
+        saveBtn.dataset.bound = '1';
+        saveBtn.addEventListener('click', async () => {
+            if (!currentSharedTrack || saveBtn.disabled) return;
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+            try {
+                const res = await fetch('/api/shared_track/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ share_id: currentSharedTrack.share_id }),
+                });
+                if (res.ok) {
+                    currentSharedTrack.in_playlist = true;
+                    saveBtn.textContent = 'Saved ✓';
+                    haptic('medium');
+                    if (typeof refreshPlaylistSilently === 'function') {
+                        refreshPlaylistSilently(currentSharedTrack.file_id, true);
+                    }
+                    setTimeout(hideSharedTrackBanner, 1200);
+                } else {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = '+ Save';
+                }
+            } catch (e) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = '+ Save';
+            }
+        });
+    }
+    if (closeBtn && !closeBtn.dataset.bound) {
+        closeBtn.dataset.bound = '1';
+        closeBtn.addEventListener('click', hideSharedTrackBanner);
+    }
+}
+
+async function checkStartupSharedTrack() {
+    if (startupSharedTrackChecked) return;
+    startupSharedTrackChecked = true;
+    const shareId = getStartupSharedTrackId();
+    if (!shareId) return;
+
+    try {
+        const cleanUrl = new URL(window.location.href);
+        if (cleanUrl.searchParams.has('track')) {
+            cleanUrl.searchParams.delete('track');
+            window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        }
+    } catch (e) {}
+
+    try {
+        const res = await fetch(`/api/shared_track?id=${encodeURIComponent(shareId)}`, {
+            headers: authHeaders(),
+            credentials: 'same-origin',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const track = data?.track;
+        if (!track || !track.file_id) return;
+
+        // Если трека ещё нет в allTracks — временно добавим в память, чтобы нативный плеер смог его играть
+        const existsInLib = allTracks.some((t) => t.file_id === track.file_id);
+        if (!existsInLib) {
+            allTracks = [{ ...track, in_all: false }, ...allTracks];
+            showSharedTrackBanner(track);
+        }
+        if (typeof playTrackById === 'function') {
+            playTrackById(track.file_id, existsInLib);
+        }
+    } catch (e) {}
 }
 
 function renderTracks(options = {}) {
@@ -1326,6 +1533,7 @@ function resetCardSwipeVisual(state) {
 trackListEl.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (isFullPlayerOpen || isSettingsOpen || isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen || isTrackPlaylistsModalOpen || isTrackActionsOpen) return;
+    if ((typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen) || (typeof isRoomModalOpen !== 'undefined' && isRoomModalOpen) || document.body.classList.contains('settings-open')) return;
     if (trackDragState) return;
     if (e.target.closest('.drag-handle, button')) return;
     const wrapEl = e.target.closest('.track-swipe-wrap');

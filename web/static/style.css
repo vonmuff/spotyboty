@@ -4327,3 +4327,89 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
 .discover-artist-back:active {
     opacity: 0.75;
 }
+
+
+/* ===== Shared Track Banner (incoming ?startapp=track_<id>) ===== */
+.shared-track-banner {
+    max-width: 760px;
+    margin: 10px auto 4px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.shared-track-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: var(--bg-main);
+    flex-shrink: 0;
+}
+
+.shared-track-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.shared-track-kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.shared-track-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.shared-track-artist {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.shared-track-btn {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.shared-track-btn.primary {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: transparent;
+}
+
+.shared-track-btn:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+
+.shared-track-close {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 15px;
+    padding: 4px 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+}

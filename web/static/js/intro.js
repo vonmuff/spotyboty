@@ -9,13 +9,19 @@
 
     if (!stageEl || !canvasEl || !graphLayerEl) return;
 
-    // Пропускаем заставку, если Mini App открыт по invite-ссылке в Jam-комнату
+    // Пропускаем заставку, если Mini App открыт по invite-ссылке в Jam-комнату или по ссылке на трек
     const sp = new URLSearchParams(window.location.search);
     const startParam = (typeof tg !== 'undefined' && tg?.initDataUnsafe?.start_param)
         || sp.get('tgWebAppStartParam')
         || sp.get('room')
+        || sp.get('track')
         || '';
-    if (String(startParam).startsWith('room_') || sp.has('room')) {
+    if (
+        String(startParam).startsWith('room_')
+        || String(startParam).startsWith('track_')
+        || sp.has('room')
+        || sp.has('track')
+    ) {
         stageEl.remove();
         return;
     }
