@@ -2043,6 +2043,8 @@ try {
             closeDiscoverModal();
         } else if (isStatsOpen) {
             closeStats();
+        } else if (typeof isRoomModalOpen !== 'undefined' && isRoomModalOpen) {
+            closeRoomModal();
         } else if (isSettingsOpen) {
             closeSettings();
         } else if (isFullPlayerOpen) {

@@ -307,6 +307,7 @@ audio.addEventListener('playing', () => {
 audio.addEventListener('play', () => {
     updatePlayButtons(true);
     startProgressLoop();
+    if (typeof syncTelegramClosingConfirmation === 'function') syncTelegramClosingConfirmation(true);
 });
 audio.addEventListener('waiting', () => {
     pauseListenSession();
@@ -317,6 +318,7 @@ audio.addEventListener('pause', () => {
     updatePlayButtons(false);
     stopProgressLoop();
     saveLastTrackState(true);
+    if (typeof syncTelegramClosingConfirmation === 'function') syncTelegramClosingConfirmation(false);
 });
 audio.addEventListener('loadedmetadata', () => {
     applyPlaybackRate();
@@ -348,6 +350,7 @@ audio.addEventListener('ended', () => {
     if (sleepMode === 'track') {
         clearSleepTimer();
         updatePlayButtons(false);
+        if (typeof syncTelegramClosingConfirmation === 'function') syncTelegramClosingConfirmation(false);
         return;
     }
     if (isRepeat) {

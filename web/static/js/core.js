@@ -162,6 +162,22 @@ let currentAmbientPalette = DEFAULT_AMBIENT_PALETTE.map(c => [...c]);
 let lastAppliedTgHeaderColor = null;
 const IS_DESKTOP_TG = ['tdesktop', 'macos', 'web', 'weba', 'webk'].includes(String(tg.platform || '').toLowerCase());
 let tgBackButtonVisible = false;
+let tgClosingConfirmEnabled = false;
+
+if (!IS_DESKTOP_TG) {
+    try { tg.disableVerticalSwipes?.(); } catch (e) {}
+    try { tg.lockOrientation?.(); } catch (e) {}
+}
+
+function syncTelegramClosingConfirmation(active) {
+    const shouldEnable = Boolean(active);
+    if (shouldEnable === tgClosingConfirmEnabled) return;
+    tgClosingConfirmEnabled = shouldEnable;
+    try {
+        if (shouldEnable) tg.enableClosingConfirmation?.();
+        else tg.disableClosingConfirmation?.();
+    } catch (e) {}
+}
 
 function syncTelegramSafeArea() {
     if (IS_DESKTOP_TG) {
@@ -188,13 +204,12 @@ function syncTelegramMobileFullscreen() {
             if (typeof tg.requestFullscreen === 'function' && !tg.isFullscreen) {
                 tg.requestFullscreen();
             }
-            tg.disableVerticalSwipes?.();
         } else {
             if (typeof tg.exitFullscreen === 'function' && tg.isFullscreen) {
                 tg.exitFullscreen();
             }
-            tg.enableVerticalSwipes?.();
         }
+        tg.disableVerticalSwipes?.();
     } catch (e) {}
     syncTelegramSafeArea();
 }
@@ -211,6 +226,7 @@ function syncTelegramBackButton() {
         isFullPlayerOpen || isSettingsOpen || isStatsOpen ||
         isPlActionsOpen || isPlModalOpen || isAddTracksModalOpen ||
         isTrackPlaylistsModalOpen || isTrackActionsOpen ||
+        (typeof isRoomModalOpen !== 'undefined' && isRoomModalOpen) ||
         (typeof isDiscoverOpen !== 'undefined' && isDiscoverOpen)
     );
     if (shouldShow === tgBackButtonVisible) return;
@@ -259,6 +275,7 @@ function setTelegramHeaderColorSmooth(targetHex, instant = false) {
         try {
             tg.setHeaderColor?.(targetHex);
             tg.setBackgroundColor?.(targetHex);
+            tg.setBottomBarColor?.(targetHex);
         } catch (e) {}
         return;
     }
@@ -288,6 +305,7 @@ function setTelegramHeaderColorSmooth(targetHex, instant = false) {
             try {
                 tg.setHeaderColor?.(hex);
                 tg.setBackgroundColor?.(hex);
+                tg.setBottomBarColor?.(hex);
             } catch (e) {}
         }
 
