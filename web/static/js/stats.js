@@ -100,6 +100,7 @@ function renderStatsContent(data) {
         `
         : '';
 
+    const noteFallbackSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
     const tracksHtml = data.top_tracks.length > 0
         ? `
             <div class="stats-card">
@@ -110,8 +111,8 @@ function renderStatsContent(data) {
                             <span class="stats-track-rank">${i + 1}</span>
                             <div class="stats-track-cover">
                                 ${t.cover_url
-                                    ? `<img src="${t.cover_url}&w=128" alt="" loading="lazy" onerror="this.style.display='none'; this.parentElement.textContent='🎵';">`
-                                    : '🎵'}
+                                    ? `<img src="${t.cover_url}&w=128" alt="" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><span class="cover-fallback" style="display:none;">${noteFallbackSvg}</span>`
+                                    : `<span class="cover-fallback">${noteFallbackSvg}</span>`}
                             </div>
                             <div class="stats-track-info">
                                 <div class="stats-track-title">${escapeHtml(t.title)}</div>

@@ -1569,8 +1569,8 @@ function renderTracks(options = {}) {
                 ${dragHandleHtml}
                 <div class="cover-wrapper">
                     <img src="${coverUrl}" alt="" loading="${imgLoadingAttr}" decoding="${imgDecodingAttr}"
-                         onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                    <span class="cover-fallback" style="display:none;">🎵</span>
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <span class="cover-fallback" style="display:none;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
                     ${eqHtml}
                 </div>
                 <div class="track-info">
@@ -1579,10 +1579,10 @@ function renderTracks(options = {}) {
                 </div>
                 <div class="track-actions">
                     <button class="icon-btn" aria-label="Send to chat" data-action="send">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                     </button>
                     <button class="icon-btn delete" aria-label="${deleteSwipeLabel}" data-action="delete">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
                     </button>
                 </div>
             </div>

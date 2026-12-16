@@ -425,6 +425,10 @@ body.is-desktop .desktop-search-wrap .search-box {
     font-weight: 700;
     cursor: pointer;
     margin-top: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     transition: background 0.2s ease, transform 0.12s ease;
 }
 
@@ -752,7 +756,11 @@ body.cards-list .track-item.active {
 }
 
 .cover-fallback {
-    font-size: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    opacity: 0.55;
     user-select: none;
 }
 
@@ -1943,9 +1951,12 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
 }
 
 .fp-art-fallback {
-    font-size: 72px;
-    user-select: none;
     display: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    opacity: 0.45;
+    user-select: none;
 }
 
 .fp-meta {
@@ -2935,6 +2946,9 @@ body.settings-open {
 
 .room-unlock-btn {
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     border: none;
     border-radius: 99px;
     padding: 7px 13px;
