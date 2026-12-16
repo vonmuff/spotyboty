@@ -82,7 +82,7 @@ function renderStatsContent(data) {
                 <div class="stats-card-title">Top Artists</div>
                 <div class="stats-artist-list">
                     ${data.top_artists.map((a, i) => {
-                        const pct = Math.max(12, Math.round((a.plays / maxArtistPlays) * 100));
+                        const ratio = Math.max(0.12, Math.min(1, a.plays / maxArtistPlays));
                         return `
                             <div class="stats-artist-row clickable" data-stats-artist="${escapeHtml(a.performer)}">
                                 <div class="stats-artist-head">
@@ -90,7 +90,7 @@ function renderStatsContent(data) {
                                     <span class="stats-artist-count">${a.plays} ${a.plays === 1 ? 'play' : 'plays'}</span>
                                 </div>
                                 <div class="stats-bar-track">
-                                    <div class="stats-bar-fill" style="width:${pct}%"></div>
+                                    <div class="stats-bar-fill" style="transform:scaleX(${ratio.toFixed(3)})"></div>
                                 </div>
                             </div>
                         `;
