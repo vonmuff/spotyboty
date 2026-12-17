@@ -60,19 +60,19 @@ async def cmd_start(message: types.Message, command: CommandObject):
     )
 
 
-@router.message(F.text == "🆘 Как пользоваться")
+@router.message(F.text.in_({"How to use", "🆘 How to use", "🆘 Как пользоваться"}))
 async def btn_help(message: types.Message):
     await message.answer(
         "<b>How to use SpotyBoty</b>\n\n"
         "• Send a song name (<code>Artist - Title</code> works best) or paste a link from Spotify (track, album, or playlist), YouTube, YouTube Music, or SoundCloud.\n"
         "• Text search shows results you can flip through. Tracks marked with ⚡ are already cached and sent right away.\n"
-        "• Open <b>Мой плейлист</b> to launch the Mini App: search and import Spotify playlists in-app, organize playlists, adjust the EQ, check your listening stats, or start a Jam Room with friends.\n"
+        "• Open <b>My Playlist</b> to launch the Mini App: search and import Spotify playlists in-app, organize playlists, adjust the EQ, check your listening stats, or start a Jam Room with friends.\n"
         "• Send <code>/app</code> to install SpotyBoty as a standalone PWA with offline playback.",
         parse_mode="HTML",
     )
 
 
-@router.message(F.text == "ℹ️ О боте")
+@router.message(F.text.in_({"About", "ℹ️ About", "ℹ️ О боте"}))
 async def btn_info(message: types.Message):
     await message.answer(
         "<b>SpotyBoty</b>\n\n"
@@ -84,15 +84,15 @@ async def btn_info(message: types.Message):
     )
 
 
-@router.message(F.text == "🎵 Мой плейлист")
+@router.message(F.text.in_({"My Playlist", "🎵 My Playlist", "🎵 Мой плейлист"}))
 async def btn_playlist(message: types.Message):
     markup = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="📱 Открыть плейлист",
+            text="Open Playlist",
             web_app=WebAppInfo(url=WEBAPP_URL),
         )]
     ])
-    await message.answer("🎧 Управляй своими сохраненными треками в удобном меню:", reply_markup=markup)
+    await message.answer("Manage your saved tracks in the player:", reply_markup=markup)
 
 
 @router.message(Command("app"))

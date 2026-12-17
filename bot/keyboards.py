@@ -4,14 +4,14 @@ from bot.config import DB_PATH
 
 main_keyboard = ReplyKeyboardMarkup(
     keyboard=[
-        [KeyboardButton(text="🎵 Мой плейлист")],
+        [KeyboardButton(text="My Playlist")],
         [
-            KeyboardButton(text="🆘 Как пользоваться"),
-            KeyboardButton(text="ℹ️ О боте")
+            KeyboardButton(text="How to use"),
+            KeyboardButton(text="About")
         ]
     ],
     resize_keyboard=True,
-    input_field_placeholder="Отправь ссылку или название трека..."
+    input_field_placeholder="Send a link or song title..."
 )
 
 async def get_playlist_keyboard(user_id: int, file_id: str) -> InlineKeyboardMarkup:

@@ -3,7 +3,17 @@ from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware, types
 
-MENU_BUTTONS = {"🆘 Как пользоваться", "ℹ️ О боте", "🎵 Мой плейлист"}
+MENU_BUTTONS = {
+    "How to use",
+    "About",
+    "My Playlist",
+    "🆘 How to use",
+    "ℹ️ About",
+    "🎵 My Playlist",
+    "🆘 Как пользоваться",
+    "ℹ️ О боте",
+    "🎵 Мой плейлист",
+}
 
 
 class ThrottlingMiddleware(BaseMiddleware):
