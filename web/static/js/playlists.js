@@ -1570,7 +1570,7 @@ function renderTracks(options = {}) {
                 <div class="cover-wrapper">
                     <img src="${coverUrl}" alt="" loading="${imgLoadingAttr}" decoding="${imgDecodingAttr}"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <span class="cover-fallback" style="display:none;"><svg class="ph-icon ph-duotone-always" width="21" height="21" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="ph-tone" cx="180" cy="172" r="28" fill="currentColor" stroke="none"/><circle class="ph-tone" cx="52" cy="204" r="28" fill="currentColor" stroke="none"/><circle cx="180" cy="172" r="28"/><circle cx="52" cy="204" r="28"/><line x1="208" y1="80" x2="80" y2="112"/><polyline points="80 204 80 64 208 32 208 172"/></svg></span>
+                    <span class="cover-fallback" style="display:none;"><svg class="ph-icon" width="19" height="19" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="180" cy="172" r="28"/><circle cx="52" cy="204" r="28"/><line x1="208" y1="80" x2="80" y2="112"/><polyline points="80 204 80 64 208 32 208 172"/></svg></span>
                     ${eqHtml}
                 </div>
                 <div class="track-info">
@@ -1579,10 +1579,10 @@ function renderTracks(options = {}) {
                 </div>
                 <div class="track-actions">
                     <button class="icon-btn" aria-label="Send to chat" data-action="send">
-                        <svg class="ph-icon" width="17" height="17" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ph-tone" d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z" fill="currentColor" stroke="none"/><line x1="108" y1="148" x2="160" y2="96"/><path d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z"/></svg>
+                        <svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="108" y1="148" x2="160" y2="96"/><path d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z"/></svg>
                     </button>
                     <button class="icon-btn delete" aria-label="${deleteSwipeLabel}" data-action="delete">
-                        <svg class="ph-icon" width="17" height="17" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ph-tone" d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56Z" fill="currentColor" stroke="none"/><line x1="216" y1="56" x2="40" y2="56"/><line x1="104" y1="104" x2="104" y2="168"/><line x1="152" y1="104" x2="152" y2="168"/><path d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56"/><path d="M168,56V40a16,16,0,0,0-16-16H104A16,16,0,0,0,88,40V56"/></svg>
+                        <svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="216" y1="56" x2="40" y2="56"/><line x1="104" y1="104" x2="104" y2="168"/><line x1="152" y1="104" x2="152" y2="168"/><path d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56"/><path d="M168,56V40a16,16,0,0,0-16-16H104A16,16,0,0,0,88,40V56"/></svg>
                     </button>
                 </div>
             </div>
