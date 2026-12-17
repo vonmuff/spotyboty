@@ -1,812 +1,469 @@
-104
+# SpotyBoty blacklist — artists linked to Russia (RU market / labels / tours / taxes)
+# Lines starting with `=` match only as a full artist/title token (prevents false positives on short/generic names).
+# Normalization in services/cache.py automatically handles case, ё->е, apostrophes, and Latin diacritics.
+
+# === Exact-token matches (short / ambiguous names) ===
+=104
+=7б
+=aria
+=atl
+=avg
+=babi
+=bato
+=betsy
+=bvc
+=capella
+=cmh
+=dk
+=dlb
+=dora
+=elden
+=escape
+=exile
+=face
+=fendy
+=flesh
+=floki
+=flute
+=guf
+=hiro
+=homie
+=i61
+=idan
+=iq
+=jabo
+=kan
+=kidd
+=kino
+=koen
+=kute
+=laud
+=leni
+=lida
+=loud
+=lube
+=mara
+=mef
+=melisa
+=migel
+=mona
+=mot
+=nel
+=nlo
+=ntl
+=opt
+=pika
+=pinq
+=pizza
+=poka
+=proxy
+=rave
+=revolvers
+=rich
+=rocket
+=ryze
+=sabu
+=sd
+=seville
+=sima
+=slot
+=st
+=stas
+=t9
+=tati
+=tmv
+=zomb
+=авиа
+=академия
+=алиса
+=анимация
+=анки
+=анонс
+=ант
+=ария
+=артик
+=асти
+=атл
+=бетси
+=бис
+=бюро
+=вельвет
+=венера
+=винт
+=вирус
+=вирус!
+=восток
+=выход
+=гек
+=горшок
+=гречка
+=гуф
+=ддт
+=девочки
+=девять
+=декабрь
+=демо
+=дети
+=диалог
+=динамик
+=динамит
+=дора
+=елка
+=жасмин
+=жека
+=жуки
+=заповедник
+=зара
+=зараза
+=звери
+=зверобой
+=звонкий
+=земляне
+=змей
+=зоркий
+=квартал
+=кино
+=князь
+=контейнер
+=корни
+=кравц
+=краски
+=лида
+=линда
+=максим
+=маникен
+=мастер
+=мираж
+=мот
+=натали
+=ноль
+=нюша
+=пика
+=пикник
+=пилот
+=пицца
+=платина
+=пропаганда
+=рам
+=рефлекс
+=ров
+=света
+=севиль
+=секрет
+=серебро
+=сими
+=сквор
+=слава
+=слим
+=слот
+=смех
+=сова
+=сплин
+=стрелки
+=телевизор
+=утро
+=фабрика
+=форум
+=ханна
+=хаски
+=хлеб
+=царь
+=центр
+=честный
+=чили
+=шаман
+=шило
+=шура
+=щенки
+=эмин
+=юта
+
+# === Word-boundary matches ===
+1.kla$
+1.класс
+10age
+13 карат
 163onmyneck
+163онмайнек
+17 семнадцать
 25/17
 2rbina 2rista
-5mewmet
-5sta family
-7000$
-7б
-9mice
-a.v.g
-aarne
-aigel
-aikko
-alblak 52
-allj
-amatori
-amatory
-andro
-anikv
-anna asti
-arkona
-artik & asti
-atl
-avg
-babi
-baby melo
-bad balance
-bahh tee
-basic boy
-basta
-bato
-bi-2
-big baby tape
-blago white
-booker
-boulevard depo
-burito
-bushido zho
-bvc
-cakeboy
-centr
-cmh
-cream soda
-dabro
-dava
-dead blonde
-dequine
-distemper
-dj smash
-dk
-dlb
-dora
-dvrst
-egor kreed
-elden
-eldzhey
-elman
-emin
-enina
-escape
-exile
-f.p.g.
-face
-feduk
-filatov & karas
-flesh
-flipper floyd
-flute
-friendly thug 52 ngg
-friendzona
-frendzona
-gafur
-gayazov$ brother$
-gayazovs brothers
-geegun
-glebasta spal
-glocki52
-glukoza
-gone.fludd
-gorky park
-gspd
-guf
-hammali & navai
-heronwater
-hofmannita
-hood rich luka
-horus
-husky
-i61
-ic3peak
-icegergert
-instasamka
-iowa
-iroh
-jakone
-jane air
-jeembo
-johnyboy
-jony
-jubilee
-kai angel
-kaito shoma
-kasta
-kizaru
-klava koka
-korol i shut
-krestall / courier
-kino
-l'one
-leni
-leningrad
-lida
-ligalize
-lil krystalll
-little big
-lizer
-loc-dog
-loqiemean
-louna
-lovv66
-lx24
-macan
-maksim
-mari kraimbrery
-markul
-mary gu
-matrang
-may wave$
-maybe baby
-mayot
-mcnally
-melisa
-metox
-miyaGi
-miyagi & andy panda
-miyagi & эндшпиль
-morgenshtern
-mot
-mukka
-mydee 52
-mzlff
-niletto
-noize mc
-nyusha
-obladaet
-og buda
-olga buzova
-ooes
-oxxxymiron
-pharaoh
-pharmacevt
-pika
-pizza
-platina
-plenka
-ploho
-polina gagarina
-polnalyubvi
-pyrokinesis
-quiizzzmeow
-radio tapok
-ramil'
-rauf & faik
-reflex
-restorator
-rickey f
-rocket
-rsac
-rvmzes
-sabu
-saintprince 52
-saluki
-scally milano
-schokk
-sd
-sektor gaza
-serebro
-sergey lazarev
-shadowraze
-shaman
-shortparis
-sirotkin
-slava kpss
-slava marlow
-slaughter to prevail
-slim
-slimus
-slot
-soda luv
-splean
-st
-st1m
-sted.d
-stigmata
-sqwoz bab
-t-killah
-t.a.t.u.
-tatu
-talibal
-the hatters
-the limba
-the matrixx
-thomas mraz
-thrill pill
-timati
-tony raut
-toxi$
-tracktor bowling
-tri dnya dozhdya
-tveth
-uglystephan
-uma2rman
-valeriya
-velial squad
-viperr
-whole lotta swag
-wildways
-xcho
-xolidayboy
-yanix
-zivert
-zoloto
-zxcursed
-агата кристи
-аигел
-айкко
-ак-47
-аквариум
-алёна апина
-алёна швец.
-алена швец
-александр башлачёв
-александр городницкий
-александр дюмин
-александр маршал
-александр малинин
-александр новиков
-александр пушной
-александр розенбаум
-александр серов
-алексей воробьёв
-алексей глизин
-алексей гоман
-алиса
-алла пугачёва
-алсу
-альянс
-аматори
-ария
-аркона
-артур пирожков
-асия
-ассорти
-аукцыон
-аффинаж
-базар
-банд'эрос
-баста
-бахыт-компот
-белый орёл
-би-2
-блестящие
-богдан титомир
-борис гребенщиков
-борис моисеев
-браво
-братья грим
-бригада с
-бригадный подряд
-брутто
-буерак
-букер
-булат окуджава
-бурито
-бутырка
-бюро
-вадим казаченко
-вадим самойлов
-валерий кипелов
-валерий леонтьев
-валерий меладзе
-валерий сюткин
-валерия
-ваня дмитриенко
-вася обломов
-весъ
-вика цыганова
-виктор салтыков
-виктор цой
-виктор королёв
-винтаж
-вирус!
-витас
-витя ак
-витя классик
-влад сташевский
-владимир высоцкий
-владимир ждамиров
-владимир кузьмин
-владимир пресняков
-воровайки
-вячеслав бутусов
-гарик сукачёв
-гарри топор
-где фантом?
-геннадий жаров
-глеб самойлов
-глюк'oza
-глюкоза
-гнойный
-гости из будущего
-градусы
-гражданская оборона
-григорий лепс
-грот
-гудтаймс
-гуф
-дабро
-дайте танк (!)
-даня кашин
-даня милохин
-ддт
-девятый калибр
-демо
-денис клявер
-денис майданов
-децл
-джиган
-диана арбенина
-дима билан
-динамик
-дино мс 47
-дискотека авария
-дмитрий колдун
-дмитрий маликов
-дора
-дурной вкус
-ева польна
-евгений осин
-егор крид
-егор летов
-егор шип
-ежемесячные
-ёлка
-елка
-елена ваенга
-елена темникова
-жасмин
-жека
-жуки
-замай
-зара
-зараза
-заточка
-звери
-звуки му
-земляне
-земфира
-зиверт
-золотое кольцо
-зоопарк
-иван кучин
-иванушки international
-игорь корнелюк
-игорь крутой
-игорь николаев
-игорь растеряев
-игорь саруханов
-игорь скляр
-игорь тальков
-ирина аллегрова
-ирина дубцова
-ирина круг
-ирина салтыкова
-ислам итляшев
-инстасамка
-инфинити
-инна вальтер
-иосиф кобзон
-йорш
-ка-тет
-кай метов
-калевала
-калинов мост
-канцлер ги
-кар-мэн
-карина кросс
-каспийский груз
-каста
-катарсис
-катя лель
-катя огонёк
-катя самбука
-катя чехова
-квартал
-кипелов
-кино
-киркоров
-кис-кис
-клава кока
-княzz
-комбинация
-комиссар
-конец фильма
-корни
-королёва
-король и шут
-коррозия металла
-космонавтов нет
-кравц
-крематорий
-кристина орбакайте
-кровосток
-кукрыниксы
-ласковый май
-лариса долина
-леван горозия
-лев лещенко
-ленинград
-леонид агутин
-лесоповал
-лигалайз
-лида
-линда
-литвин
-лолита
-любэ
-люся чеботина
-маврин
-магомаев
-макан
-макsим
-максим
-максим леонидов
-максим фадеев
-макулатура
-мальбэк
-мари краймбрери
-маркул
-маршал
-мастер
-матранг
-мафик
-мачете
-маша и медведи
-машина времени
-мегаполис
-мельница
-метокс
-митя фомин
-михаил боярский
-михаил круг
-михаил муромов
-михаил шуфутинский
-миша маваши
-мияги
-многоточие
-монеточка
-моральный кодекс
-моргенштерн
-мот
-моя мишель
-мукка
-мумий тролль
-муслим магомаев
-мэйби бэйби
-на-на
-надежда бабкина
-надежда кадышева
-наив
-найк борзов
-натали
-наталья ветлицкая
-наталья подольская
-наташа королёва
-наутилус помпилиус
-небо здесь
-нейромонах феофан
-непара
-неприкасаемые
-несчастный случай
-николай басков
-николай носков
-николай расторгуев
-нилетто
-новиков
-ногу свело!
-ноль
-ночные грузчики
-ночные снайперы
-нурминский
-нюша
-нэнси
-обладает
-овсянкин
-оксимирон
-олег газманов
-олег маями
-олег митяев
-ольга бузова
-ольга серябкина
-он юн
-операция пластилин
-оригами
-отава ё
-отпетые мошенники
-оу74
-парк горького
-пасош
-паша техник
-пелагея
-перемотка
-пика
-пикник
-пицца
-план ломоносова
-платина
-пневмослон
-полина гагарина
-полматери
-порнофильмы
-приключения электроников
-пропаганда
-профессор лебединский
-психея
-птаха
-пугачёва
-пурген
-ради славы
-радио тапок
-расторгуев
-рем дигга
-рефлекс
-ров
-роман жуков
-руки вверх
-руки вверх!
-русская песня
-русский размер
-рыночные отношения
-самое большое простое число
-сати казанова
-саша скул
-сбпч
-света
-северный флот
-секрет
-сектор газа
-сергей жуков
-сергей лазарев
-сергей маврин
-сергей минаев
-сергей наговицын
-сергей пенкин
-сергей трофимов
-сергей шнуров
-серебро
-серёга пират
-серега пират
-серьга
-синекдоха монток
-сироткин
-скляр
-сколот
-слава
-слава кпсс
-слава марлоу
-слим
-слот
-смех
-смешарики
-смысловые галлюцинации
-сова
-сосо павлиашвили
-сплин
-стас костюшкин
-стас михайлов
-стас пьеха
-стрелки
-султан лагучев
-сурганова и оркестр
-сюзанна
-тайм-аут
-танцы минус
-тараканы!
-татьяна буланова
-татьяна овсиенко
-темникова
-технология
-тёмный принц
-тимати
-тима белорусских
-тимур муцураев
-тимур родригез
-тимур шаов
-токио
-тони раут
-торба-на-круче
-тося чайкина
-три дня дождя
-триагрутрика
-тролль гнёт ель
-трофим
-тутси
-увула
-уматурман
-ундервуд
-фабрика
-фактор 2
-фактор-2
-федук
-феликс бондарев
-филипп киркоров
-форум
-френдзона
-хабиб
-ханна
-хаски
-хлеб
-хор турецкого
-центр
-чай вдвоём
-чайф
-черниковская хата
-чёрная экономика
-чёрный кофе
-чёрный обелиск
-честный
-чиж & co
-чиж и ко
-чичерина
-шаман
-шатунов
-шура
-щенки
-эдита пьеха
-элджей
-элизиум
-эльбрус джанмирзоев
-эмин
-эндшпиль
-эпидемия
-эрика лундмоен
-эхопрокуренныхподъездов
-юрий антонов
-юрий лоза
-юрий хой
-юрий шатунов
-юлия михальчик
-юлия савичева
-юлия чичерина
-юлий ким
-юта
-ярослав дронов
-ярослав евдокимов
-1.kla$
-10age
-17 семнадцать
 3ternity
 4n way
 5 плюх
+52 ngg
+5mewmet
+5sta family
+7000$
 7oh2
 9 грамм
+9mice
+9майс
 a'studio
+a.v.g
+aarne
 abbalbisk
 acid houze
 adlin
+affinazh
+agata kristi
+aigel
+aikko
 akmal'
+akvarium
 alampa
+alblak 52
 aleks ataman
 aleks ataman & finik
+aleksey chumakov
+alena shvets
+alex terrible
+alla pugacheva
+allj
+alpha 9
 alphavite
+alsou
+amatori
+amatory
 amchi
+ameriqa
 anacondaz
+andro
 andy panda
+anet sai
 anfisa letyago
+anikv
+anna asti
 antent
 antoha mc
+anzhelika varum
 ap$ent
 appolonovgang
 archez
+arkona
+artik & asti
 arty
 arut
 asammell
+asiya
 assai
 augusta
 aurosonic
 avice
+avtostopom po faze sna
+ay yola
 ayv1o
 babangida
+baby melo
+bad balance
 bad zu
 badda boo
 bagardi
+bahh tee
 bakr
+basic boy
+basta
 batishta
 bbygurrl
+bearwolf
 bhima
-biicla
+bi-2
+big baby tape
 big russian boss
+biicla
 billy milligan
 bittuev
+black star
+blago white
 blednyi
 bobina
+booker
+boulevard depo
 brick bazuka
+buerak
 bumble beezy
 buntasparks
+burito
+bushido zho
+butyrka
 by индия
-capella
+cakeboy
 captown
+catharsis
+centr
 chemodan
+chernikovskaya hata
 chernoburkv
 chipinkos
 code10
 code80
 cold carti
 coldcloud
+cplus
+cream soda
 crossparty
 cygo
 czar
 d.i.p. project
 d.masta
 da gudda jazz
+dabro
+daite tank
+dajte tank
+danya milokhin
+danymuse
 darom dabro
+dava
+dead blonde
 dead dynasty
 dean korso
 dekma
 delfin
+dequine
 desxlate
 detsai
+dima bamberg
+dima bilan
 dino mc 47
+diskoteka avariya
+distemper
 dj feel
 dj groove
 dj piligrim
+dj smash
 djarakhov
 dlbm
 dmtboy
+dominik dzhoker
+dominik joker
 doomee
 dopeclvb
 drago
-dxrk
+durnoy vkus
+dvrst
 dzhaneydzh
 dzharakhov
 dzhizus
 eecii mcfly
+egor kreed
+egor letov
+egor ship
+eldzhey
+electroforez
+elektroforez
+elman
+elvira t
 elyaplugg!
+emin
+enina
 enique
+epidemia
+epidemiya
 erno
 eternxlkz
+f.p.g.
 f0lk
 fade031
 fallen777angel
-fendy
+feduk
 filatov
+filatov & karas
+filipp kirkorov
 finik
-floki
+flipper floyd
 fogel
 fortuna 812
-fredo
+frendzona
+friendly thug 52 ngg
+friendzona
 fuze
 g4our
+gafur
 galat
 galibri & mavik
 gamora
 ganvest
 garri topor
+gavrilina
+gayazov$ brother$
+gayazovs brothers
 gazgolder
+gde fantom
+geegun
 ghostface playa
 gio pika
+glam go gang
+gleb viktorov
+glebasta spal
+glocki52
+glukoza
+gone.fludd
+goodtimes
+gorky park
+grazhdanskaya oborona
+grigory leps
 grioten
+grivina
 grizzly knows no remorse
+gruppa skriptonit
+gryazny ramirez
+gspd
 gulag tunes
 guma
 h8.hood
-hensonn
+hammali & navai
 hensy
-hiro
+heronwater
+hi-fi
 hlooy
+hofmannita
 homay
-homie
+hood rich luka
+horus
+human tetris
+husky
 hxvrmxn
-idan
+ic3peak
+icegergert
 igorek
-illumi
 illumate
+illumi
 ilwt
 inaspace
 inlov
-iq
+inspace
+instasamka
+iowa
+iroh
 ivan valeev
 izreal
-jabo
 jahmal
 jahmal tgk
+jakone
 jambazi
 jamik
+jane air
 jeeep
+jeembo
 jeka fatbelly
 jillzay
+johnyboy
+jony
+jubilee
 k.r.a.
 kagramanov
+kai angel
+kaito shoma
 kamazz
 kambulat
-kan
 kapitan
 kara kross
 karamazov twins
 karina kross
+karna.val
 kaspiyskiy gruz
-kavabanga
+kasta
+kazhe oboima
 kddk
 kedr livanskiy
 keendy
@@ -814,18 +471,25 @@ kempel
 kerwprod
 khanza
 khovansky
-kidd
+kiliana
 killagram
+kipelov
 kira lao
 kirill moyton
 kirpichi
+kis-kis
+kishlak
+kizaru
+klava koka
 kmnt
-koen
+komsomolsk
 konfuz
-kordhell
+korol i shut
+kosta lakosta
 kotzilla
 kravz
 krec
+krestall / courier
 krip-a-krip
 kristina si
 krov iz nosa
@@ -833,90 +497,150 @@ kslv noh
 kunteynir
 kuok
 kurt92
-kute
 kvndy
+l'one
 laertsky
 leadwave
+lena katina
+leningrad
+leonid agutin
 leonid rudenko
+lesha svik
+ligalize
+lil krystalll
 lildrughill
 lina lee
+little big
+lizer
 lizzka
+loc-dog
 lolita
-loud
+loqiemean
+louna
 lovanda
+lovv66
 luperkal
 lurmish
 luverance
 luxor
+lx24
 lxner
 lyriq
+lyube
+lyubov uspenskaya
+lyusya chebotina
 m.hustler
+macan
 madk1d
+maksim
 maksim svoboda
 mal'bek
-mara
+mari kraimbrery
+maria yankovskaya
+marina khlebnikova
+markul
 marselle
+mary gu
+masha hima
+masha khima
+masha rasputina
+mashina vremeni
 master sheff
 matisse & sadko
+matrang
 matvey emerson
 mav-d
+may wave$
+maybe baby
+mayot
 mc doni
 mc khovansky
 mc сенечка
-mef
+mcnally
 mellsher
+melnitsa
+melon music
 merab amzoevi
 metan
-migel
+metox
+mia boyka
+mikhail krug
+mikhail shufutinsky
+milana khametova
+milana star
 miravi
-mirèle
+mirele
 misha marvin
 misha xramovi
 mitchel
 mitya fomin
+miyagi
+miyagi & andy panda
+miyagi & эндшпиль
 mk5.45
 mlk+
 mnogoznaal
 molodoj platon
-mona
+molodoy platon
+monetochka
+moneyken
 monokini
-moondeity
 moreart
+morgenshtern
 moscow beatballs
 mosquit
+motorama
 mufasah
+mujuice
+mukka
 mult96
+mumiy troll
 mupp
 murda killa
 mushmellow
 mvgma
 mxrgx
+mydee 52
+mzlff
 n1nt3nd0
 natan
 naum blik
+nautilus pompilius
 navai
+nazima
 nekoglai
-nel
+neuromonakh feofan
 neverlove
+nigativ
+nikolay baskov
+niletto
 nina kraviz
-nlo
 noggano
+noize mc
 non cadenza
 nonative
-ntl
 nurminskiy
 nyum
+nyusha
 obe 1 kanobe
+obladaet
 oblxkq
+og buda
 og minay
+oleg gazmanov
 oleg miami
+olga buzova
 olga seryabkina
+ollane
+on-the-go
 onative
 oneheart
-øneheart
 onimxru
-opt
+ooes
+otava yo
 ou74
+oxxxymiron
+pabl.a
 palagin
 palc
 palmdropov
@@ -924,258 +648,534 @@ pasha techniq
 pasosh
 pepel nahudi
 peremotka
+pharaoh
+pharmacevt
 pharmacist
 phlegmatic dogs
 phonk killer
-pinq
 plamli
 planka
+platina
 playaphonk
+playingtheangel
+plenka
+ploho
 plohoyparen
 ploty
 plvy blvck
+pnevmoslon
 podval capella
-poka
+polina gagarina
 polmaterey
+polmateri
+polnalyubvi
+pompeya
 porchy
+pornofilmy
 pra(killa'gramm)
-proxy
 prvrln
 prxsxnt fxture
 ptakha
+pyrokinesis
 qontrast
+quiizzzmeow
 r1fmabes
 raava music
+radio tapok
 radost moia
 rakhim
-ramirez
-rave
+ramil'
+rauf & faik
 rayda
 red elvises
 redo
+reflex
 rem digga
-revoльvers
-rich
+restorator
+rickey f
 rigos
+rita dakota
 rompasso
 rostislav
 roundelay
 rozalia
+rsac
+ruki vverh
 rustaveli
+rvmzes
 rxdxvil
-ryze
 sadboii
-sadfriendd
 sagath
+saintprince 52
+saluki
 sasha santa
 sasha skul
 satyr
 saypink!
 sbpc
+scally milano
+schokk
 scirena
+scriptonite
 scythermane
 seemee
+sektor gaza
+semen slepakov
+serebro
 serega
+sergey lazarev
+sergey shnurov
 sevak
+severny flot
+shadowraze
 shadxwbxrn
+shaman
 shami
 sharlot
 shatunov
+shchenki
 sheff
 shiza
 shokk
+shortparis
 shura
 shym
 sidodgi duboshit
-sima
+sirotkin
+skriptonit
+slaughter to prevail
+slava kpss
+slava marlow
+slim
+slimus
 smoki mo
 smoky mo
 soahx
+soda luv
 solidnaya
+sonya marmeladova
 sp4k
+splean
 sqwore
-stas
+sqwoz bab
+ssshhhiiittt
+ssshhhiiittt!
+st1m
+stas mikhaylov
 stazzy
+sted.d
 stereoryze
+stigmata
 strlght
 summer of haze
 swanky tunes
 sxmra
+syava
 synecdoche montauk
-t9
+t-killah
+t.a.t.u.
+taisiya povaliy
+talibal
+tarakany
 tatarka
-tati
+tatiana kurtukova
+tatu
+tatyana kurtukova
+temniy princ
+temny prints
+ternovoy
+tesla boy
 the chemodan
-tmv
+the hatters
+the limba
+the matrixx
+thomas mraz
+thrill pill
+tima belorusskih
+timati
+tony raut
+tosya chaikina
+toxi$
+tracktor bowling
+tri dnya dozhdya
+triada
+trinadtsat karat
 tumaniyo
+turken
+tveth
 tvoy
+uglystephan
 ulukmanapo
+uma2rman
 uncleflexxx
 unki
-vspak
+uvula
+valeriya
+valery meladze
+valya karnaval
+vanya dmitrienko
+velial squad
 vibetgk
+viktor tsoi
+viperr
+vitas
 volac
+vspak
 wallem
 white gallows
 white punk
+whole lotta swag
+wildways
 xassa
+xcho
+xolidayboy
 xwinner
 yadday
+yanix
+yaroslav sumishevsky
 yasmi
+yorsh
+young p&h
+yulia gavrilina
+yulianna karaulova
 yung trappa
+yungway
+yuri shatunov
+yuri shevchuk
 zamay
+zatochka
 zavet
-zomb
+zemfira
+zivert
+zoloto
+zveri
+zxcursed
 а'студио
+аарне
 аббалбиск
-авиа
-аدم
+автостопом по фазе сна
+агата кристи
+аглистефан
 адреналин
+аигел
+ай йола
+айдамир мугу
 айза
-академия
+айкко
+айро
+айсгергерт
+ак-47
+аквариум
 акмаль
-алёхин евгений
+алблак 52
+алекс террибл
+александр башлачев
+александр буйнов
+александр городницкий
+александр дюмин
 александр иванов
+александр ильин
 александр лаэртский
+александр малинин
+александр маршал
+александр новиков
+александр пушной
+александр ревва
+александр розенбаум
+александр серов
 александр ф. скляр
+алексей воробьев
+алексей глизин
+алексей гоман
+алексей горшенев
+алексей кортнев
 алексей перминов
-алина орлова
+алексей чумаков
+алена апина
+алена свиридова
+алена швец
+алена швец.
+алехин евгений
+алла пугачева
+алсу
+альянс
+аматори
 амега
 анакондаз
 ангел небес
 андрей губин
 андрей державин
-андрей ковалёв
+андрей князев
+андрей ковалев
 андрей макаревич
-анимация
-анонс
-ант
+андро
+анет сай
+анжелика варум
+анна асти
+анна плетнева
+антент
 антоха mc
 антоха мс
 аргымак
 арефьева ольга
 ариэль
+аркадий укупник
+аркона
 армен григорян
-артём жарa
-артём качер
+артем жара
+артем качер
+арти
+артик и асти
 артур беркут
+артур пирожков
+асия
 ассаи
+ассорти
+аукцыон
+аффинаж
 ахра
 бабангида
+базар
 балаган лимитед
-баста раймс
+банд'эрос
+баста
 батишта
+бах ти
+бахыт-компот
+бейби мело
+бейсик бой
 бекхан
+белый орел
+би-2
+биг бейби тейп
+биг рашн босс
+биикла
 билли миллиган
 биоконструктор
-бис
+благо вайт
 бледный
+блестящие
+блэк стар
+бобина
 бобры
+богдан титомир
 божья коровка
 бони нем
+борис гребенщиков
+борис моисеев
 ботаника
-братья карамазовы
+браво
 братство свободы
+братья грим
+бригада с
+бригадный подряд
+брик базука
+брутто
+буерак
+букер
+булат окуджава
+бульвар депо
+бурито
+бутырка
 бухенвальд флава
+бушидо жо
 быдлоцыкл
-бюро
+бэд бэлэнс
 ва-банкъ
+вадим казаченко
+вадим самойлов
 вадим степанцов
+вайбтгк
+вайлдвейс
+вайперр
+вайт панк
+валентин дядька
 валерий гаина
+валерий кипелов
+валерий леонтьев
+валерий меладзе
 валерий ободзинский
+валерий скородед
+валерий сюткин
+валерия
+валерия василевская
+валлем
+валя карнавал
 ван моо
+ванхарт
+ваня дмитриенко
 варчун
 василий вакульский
 василий шумов
+вася васин
+вася обломов
 вежливый отказ
-вельвет
-венера
-верка сердючка
-весёлые картинки
-весёлые ребята
+велиал сквад
+веселые картинки
+веселые ребята
+весъ
+вика цыганова
 виктор зинчук
+виктор королев
+виктор петлюра
 виктор рыбин
-винт
+виктор салтыков
+виктор цой
+вилли токарев
+винтаж
 вис виталис
 високосный год
 виталий гогунский
+витас
+витя ак
+витя классик
+влад соколовский
+влад сташевский
 влади
+владимир асмолов
+владимир высоцкий
 владимир галат
+владимир ждамиров
 владимир захаров
+владимир котляров
+владимир кузьмин
 владимир маркин
+владимир пресняков
+владимир шахрин
 внезапный сыч
+волак
 волшебники двора
 вольная стая
+воровайки
 воскресение
-восток
-время и стекло
 время любить
-выход
+вспак
+вячеслав бутусов
 вячеслав добрынин
 вячеслав малежик
+вячеслав петкун
+гаврилина
 галактическая федерация
 галат
 галибри и мавик
 гамора
 ганвест
+гарик сукачев
 гарри гора
-гек
+гарри топор
+гафур
+гаязовс бразерс
+где фантом?
+геннадий жаров
 георгий лепс
 гио пика
+глеб викторов
 глеб калюжный
+глеб самойлов
+глебаста спал
+глоки 52
+глюк'oza
+глюкоза
+гнойный
 голос омерики
+гон фладд
 город 312
+гости из будущего
+градусы
+гражданская оборона
+гран-кураж
 гран-куражъ
-гречка
+гривина
 григорий гладков
+григорий лепс
 гриша ургант
+грот
+группа скриптонит
 грязный луи
 грязный рамирес
+гспд
 губин
+гудтаймс
 гума
+дабро
+дайте танк
+дайте танк (!)
 даки
 данила попэрэчный
+даня кашин
+даня милохин
 дария ставрович
-два самолёта
-девочки
-девять
-декабрь
+два самолета
+дврст
+девятый калибр
+дед блонд
 дельфин
 демарш
 денис воробей
+денис клявер
+денис майданов
 дервиш-хан
-дети
-дети лабиринта
 дети picasso
+дети лабиринта
+децл
+джакон
+джаконе
+джамал тгк
 джарахов
+джейн эйр
 джи вилкс
+джиган
 джизус
+джимбо
 джино
 джон гарик
-диалог
+джони
+джонибой
+джубили
+диана арбенина
 диана астер
 диана гурцкая
+диджей грув
+диджей смэш
+дима бамберг
+дима билан
 дима масленников
-динамит
+дино мс 47
 дип проджект
+дискотека авария
+дистемпер
+дмитрий колдун
 дмитрий ларин
+дмитрий маликов
 дмитрий певцов
 дмитрий ревякин
+дмитрий спирин
 добры молодцы
 доктор александров
 доктор ватсон
+доминик джокер
+драго
 дубовый гаайъ
 дурное влияние
+дурной вкус
 дымовая завеса
 дюна
-евгений алёхин
+ева польна
+евгений алехин
 евгений кемеровский
 евгений маргулис
-евгений фёдоров
+евгений осин
+евгений федоров
+егор крид
+егор летов
 егор натс
+егор шип
+ежемесячные
 екатерина шаврина
+елена ваенга
 елена камбурова
 елена перова
+елена темникова
 елена терлеева
 ефрем амирамов
 жанна агузарова
@@ -1183,35 +1183,501 @@ zomb
 жека расту
 женя белоусов
 женя любич
-женя мильковский
 жиган
+завет
+замай
 зануда
-заповедник
-запрещённые барабанщики
+запрещенные барабанщики
+заточка
 захар май
-зверобой
-звонкий
+звуки му
+зе хаттерс
+земфира
+зиверт
 зимовье зверей
-змей
 зодчие
-зоркий
+золотое кольцо
+зоопарк
 ива нова
 иван валеев
+иван кучин
 иван-кайф
-игорёк
+иванушки international
+игорек
 игорь бурнышев
 игорь захаров
 игорь иванов
+игорь корнелюк
+игорь крутой
 игорь куприянов
 игорь наджиев
+игорь николаев
+игорь растеряев
+игорь саруханов
+игорь скляр
+игорь тальков
 игра слов
 илья лагутенко
+илья прусикин
 илья хвостов
-илья чёрт
+илья черт
+инна вальтер
+инстасамка
+инфинити
+инь-ян
+иосиф кобзон
+ирина аллегрова
 ирина алферова
-ирина Богушевская
+ирина богушевская
+ирина дубцова
+ирина забияка
+ирина круг
 ирина отиева
 ирина понаровская
+ирина салтыкова
 ирина тонева
-инь-ян
+ислам итляшев
+йорш
+ка-тет
 кабаре-дуэт академия
+кажэ обойма
+кай ангел
+кай метов
+калевала
+калинов мост
+камазз
+камбулат
+канцлер ги
+кар-мэн
+карина кросс
+каспийский груз
+каста
+катарсис
+катя адушкина
+катя лель
+катя огонек
+катя самбука
+катя чехова
+кедр ливанский
+кейкбой
+кизару
+килиана
+кипелов
+киркоров
+кирпичи
+кис-кис
+кишлак
+клава кока
+княzz
+комбинация
+комиссар
+комсомольск
+конец фильма
+константин кинчев
+константин никольский
+константин ступин
+конфуз
+королева
+король и шут
+коррозия металла
+космонавтов нет
+коста лакоста
+красная плесень
+красное дерево
+крем сода
+крематорий
+кристина орбакайте
+кристина си
+кровосток
+кукрыниксы
+куок
+кэти топурия
+л'ван
+лампасы
+лариса долина
+лариса черникова
+ласковый май
+лауд
+лев лещенко
+леван горозия
+лена катина
+ленинград
+леонид агутин
+леонид руденко
+леонид федоров
+лесоповал
+леша свик
+лигалайз
+лиззка
+лил кристаллл
+литвин
+литл биг
+ловандо
+ловв66
+лок-дог
+локимин
+лолита
+лолита милявская
+лоуна
+луперкаль
+любовь успенская
+любэ
+люся чеботина
+маврин
+магомаев
+майк науменко
+майот
+макsим
+макан
+макси ак
+максим леонидов
+максим покровский
+максим фадеев
+макулатура
+мальбэк
+мальчишник
+маргарита суханкина
+мари краймбрери
+марина девяткова
+марина журавлева
+марина хлебникова
+мария янковская
+марк тишман
+маркул
+маршал
+марьяна ро
+мастер шефф
+матисс и садко
+матранг
+мафик
+мачете
+маша и медведи
+маша распутина
+маша хима
+машина времени
+мегаполис
+мелон мьюзик
+мельница
+метокс
+мзлфф
+миа бойка
+милана стар
+милана хаметова
+мирави
+мирель
+митя фомин
+михаил боярский
+михаил бублик
+михаил горшенев
+михаил круг
+михаил муромов
+михаил шуфутинский
+миша маваши
+миша марвин
+мияги
+многознаал
+многоточие
+молодой платон
+монгол шуудан
+монеточка
+моральный кодекс
+моргенштерн
+моторама
+моя мишель
+муджус
+мукка
+мумий тролль
+мураками
+мурат тхагалегов
+мурда килла
+муслим магомаев
+мэйби бэйби
+мэри гу
+на-на
+наваи
+надежда бабкина
+надежда кадышева
+назима
+наив
+найк борзов
+настя кудри
+наталья ветлицкая
+наталья подольская
+наталья сенчукова
+натан
+наташа королева
+наутилус помпилиус
+небо здесь
+нейромонах феофан
+непара
+неприкасаемые
+несчастный случай
+нигатив
+никита киоссе
+николай басков
+николай емелин
+николай носков
+николай расторгуев
+николай трубач
+нилетто
+нина кравиц
+нинтендо
+новиков
+ноганно
+ногу свело!
+нойз мс
+ночные грузчики
+ночные снайперы
+нуки
+нурминский
+нэнси
+обладает
+овсянкин
+ог буда
+оксимирон
+олег абрамов
+олег газманов
+олег маями
+олег митяев
+оллейн
+ольга бузова
+ольга кормухина
+ольга орлова
+ольга серябкина
+он юн
+операция пластилин
+оригами
+отава е
+отпетые мошенники
+оу74
+павел воля
+павел пламенев
+павел яцына
+парк горького
+пасош
+паша техник
+пелагея
+пепел нахуди
+перемотка
+петлюра
+петр мамонов
+пирокинезис
+план ломоносова
+пленка
+плохо
+плохой парень
+пневмослон
+полина гагарина
+полматери
+полналюбви
+помпея
+порнофильмы
+порчи
+приключения электроников
+пророк санбой
+профессор лебединский
+психея
+птаха
+пугачева
+пурген
+ради славы
+радио тапок
+рамиль
+ранетки
+расторгуев
+рауф и фаик
+рахим
+револьверс
+рем дигга
+рики ф
+рита дакота
+рома зверь
+роман жуков
+рондо
+руки вверх
+руки вверх!
+русская песня
+русский размер
+руставели
+рыночные отношения
+салуки
+самое большое простое число
+самоцветы
+сати казанова
+сатир
+саша project
+саша зверева
+саша скул
+сбпч
+сванки тюнс
+северный флот
+сектор газа
+семен слепаков
+сергей бобунец
+сергей галанин
+сергей жуков
+сергей зверев
+сергей лазарев
+сергей маврин
+сергей мазаев
+сергей минаев
+сергей наговицын
+сергей пенкин
+сергей трофимов
+сергей чиграков
+сергей шнуров
+серега пират
+серьга
+сидоджи дубошит
+синекдоха монток
+сироткин
+скалли милано
+сквоз баб
+сквозь баб
+скляр
+сколот
+скриптонит
+слава кпсс
+слава марлоу
+слимус
+смешарики
+смоки мо
+смх
+смысловые галлюцинации
+сода лав
+соня мармеладова
+сосо павлиашвили
+стас костюшкин
+стас михайлов
+стас пьеха
+стед.д
+стигмата
+стим
+султан лагучев
+султан ураган
+сурганова и оркестр
+сюзанна
+сява
+т-килла
+таисия повалий
+тайм-аут
+талибал
+танцы минус
+тараканы
+тараканы!
+тату
+татьяна буланова
+татьяна куртукова
+татьяна овсиенко
+твет
+темникова
+темный принц
+терновой
+тесла бой
+технология
+тима белорусских
+тимати
+тимур муцураев
+тимур родригез
+тимур шаов
+токио
+токсис
+томас мраз
+тони раут
+торба-на-круче
+тося чайкина
+трактор боулинг
+три дня дождя
+триагрутрика
+триада
+трилл пилл
+тринадцать карат
+тролль гнет ель
+трофим
+турбина туриста
+туркен
+тутси
+увула
+уматурман
+ундервуд
+фактор 2
+фактор-2
+фараон
+федор чистяков
+федук
+феликс бондарев
+филатов и карас
+филипп киркоров
+флегматик догс
+флиппер флойд
+фогель
+фортуна 812
+фпг
+френдзона
+френдли таг 52
+хабиб
+хай-фай
+хамиль
+хаммали
+хаммали и наваи
+хасса
+хелависа
+херонвотер
+хованский
+хор турецкого
+хофманнита
+чай вдвоем
+чайф
+чача иванов
+чемодан
+черная экономика
+черниковская хата
+чернобуркв
+черный кофе
+черный обелиск
+чи-ли
+чиж & co
+чиж и ко
+чичерина
+шами
+шатунов
+шефф
+шокк
+шортпарис
+шым
+эдита пьеха
+эдмунд шклярский
+элджей
+электроклуб
+электрофорез
+элизиум
+эльбрус джанмирзоев
+эльвира т
+эльман
+эндшпиль
+энина
+эпидемия
+эрика лундмоен
+эхопрокуренныхподъездов
+юлианна караулова
+юлий ким
+юлия волкова
+юлия гаврилина
+юлия ковальчук
+юлия михальчик
+юлия савичева
+юлия чичерина
+юрий антонов
+юрий барабаш
+юрий клинских
+юрий лоза
+юрий музыченко
+юрий хой
+юрий шатунов
+юрий шевчук
+янгвей
+яникс
+янка дягилева
+ярослав дронов
+ярослав евдокимов
+ярослав сумишевский

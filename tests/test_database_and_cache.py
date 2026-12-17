@@ -69,13 +69,79 @@ class DatabaseAndCacheTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bl_path = os.path.join(tmp, "blacklist.txt")
             with open(bl_path, "w", encoding="utf-8") as f:
-                f.write("# comment\nBad Artist\n")
+                f.write("# comment\nBad Artist\nАлла Пугачёва\n=st\n=rich\n=face\nøneheart\n")
 
             cache_mod._blacklist_cache = (None, None)
             with patch.object(cache_mod, "BLACKLIST_FILE", bl_path):
+                # Обычные совпадения
                 self.assertIsNotNone(cache_mod.find_blacklisted_artist("feat. Bad Artist"))
                 self.assertIsNone(cache_mod.find_blacklisted_artist("Daft Punk"))
+                # Нормализация ё -> е и диакритика
+                self.assertIsNotNone(cache_mod.find_blacklisted_artist("Алла Пугачева"))
+                self.assertIsNotNone(cache_mod.find_blacklisted_artist("Oneheart"))
+                # Комментарий не должен матчиться
+                self.assertIsNone(cache_mod.find_blacklisted_artist("# comment"))
+                # Exact-токены ловят артиста (включая фиты и титры), но не дают false positive
+                self.assertEqual(cache_mod.find_blacklisted_artist("ST"), "st")
+                self.assertEqual(cache_mod.find_blacklisted_artist("ST, Баста"), "st")
+                self.assertEqual(cache_mod.find_blacklisted_artist("Track (feat. ST)"), "st")
+                self.assertEqual(cache_mod.find_blacklisted_artist("FACE - ЮМОРИСТ"), "face")
+                self.assertIsNone(cache_mod.find_blacklisted_artist("St. Vincent"))
+                self.assertIsNone(cache_mod.find_blacklisted_artist("Rich Brian"))
+                self.assertIsNone(cache_mod.find_blacklisted_artist("Face to Face"))
             cache_mod._blacklist_cache = (None, None)
+
+    def test_real_blacklist_no_false_positives(self):
+        cache_mod._blacklist_cache = (None, None)
+        # Украинские и западные артисты не должны блокироваться
+        allowed_artists = [
+            "Океан Ельзи",
+            "Бумбокс",
+            "Верка Сердючка",
+            "Время и Стекло",
+            "Нервы",
+            "Пошлая Молли",
+            "St. Vincent",
+            "Rich Brian",
+            "Escape the Fate",
+            "Face to Face",
+            "Busta Rhymes",
+            "Kordhell",
+            "Hensonn",
+            "Ramirez",
+            "Daft Punk",
+            "Linkin Park",
+        ]
+        for artist in allowed_artists:
+            self.assertIsNone(
+                cache_mod.find_blacklisted_artist(artist),
+                f"False positive on allowed artist: {artist}",
+            )
+
+        # Российские артисты (в т.ч. через е/ё, латиницу, фиты и exact-токены) должны блокироваться
+        blocked_artists = [
+            "Алла Пугачева",
+            "Тёмный принц",
+            "Темный принц",
+            "Кишлак",
+            "Kishlak",
+            "Ay Yola",
+            "Татьяна Куртукова",
+            "SHAMAN",
+            "ST, Ленинград",
+            "FACE",
+            "Instasamka",
+            "Macan",
+            "Friendly Thug 52 NGG",
+            "Король и Шут",
+            "Электрофорез",
+        ]
+        for artist in blocked_artists:
+            self.assertIsNotNone(
+                cache_mod.find_blacklisted_artist(artist),
+                f"Missed blocked artist: {artist}",
+            )
+        cache_mod._blacklist_cache = (None, None)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from bot.handlers.downloads import (
     process_direct_url_download,
     reset_collection_download_progress,
 )
-from services.cache import find_cached_track
+from services.cache import find_blacklisted_artist, find_cached_track
 from services.downloader import get_ytmusic_client
 from services.spotify import (
     normalize_query,
@@ -70,6 +70,8 @@ def _search_ytmusic_fallback_sync(query: str, limit: int = 5, offset: int = 0) -
             continue
         title = (item.get("title") or "Без названия").strip()
         artists = ", ".join(a.get("name", "").strip() for a in (item.get("artists") or []) if a.get("name"))
+        if artists and find_blacklisted_artist(artists):
+            continue
         dur_sec = int(item.get("duration_seconds") or 0)
         duration_str = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec else (item.get("duration") or "?:??")
         tracks.append({

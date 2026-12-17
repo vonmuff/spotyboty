@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import unicodedata
 from typing import Optional
 
 import aiosqlite
@@ -23,55 +24,143 @@ from bot.config import (
 
 DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
 
-_blacklist_cache: tuple[Optional[float], Optional[re.Pattern]] = (None, None)
+_blacklist_cache: tuple[Optional[float], Optional[tuple[Optional[re.Pattern], frozenset[str]]]] = (None, None)
+
+_BLACKLIST_CHAR_TRANS = str.maketrans({
+    "ё": "е",
+    "’": "'",
+    "‘": "'",
+    "`": "'",
+    "ʼ": "'",
+    "´": "'",
+    "ø": "o",
+    "ł": "l",
+    "đ": "d",
+    "–": "-",
+    "—": "-",
+})
+
+_ARTIST_TOKEN_SPLIT_RE = re.compile(
+    r"(?:\s*(?:,|;|&|\+|\||\(|\[|\)|\])\s*|\s+[-/×]\s+|\s+(?:feat\.?|ft\.?|featuring|prod\.?(?:\s+by)?|with|vs\.?|x|и|при\s+уч\.?)\s+)",
+    re.IGNORECASE,
+)
+_LEADING_ROLE_RE = re.compile(
+    r"^(?:feat\.?|ft\.?|featuring|prod\.?(?:\s+by)?|with|при\s+уч\.?)\s+",
+    re.IGNORECASE,
+)
 
 
-def _get_blacklist_pattern() -> Optional[re.Pattern]:
-    """Кэширует скомпилированный regex блэклиста в памяти и обновляет только при изменении mtime файла."""
+def _normalize_blacklist_text(text: str) -> str:
+    """Нормализует текст для матчинга: lower, ё->е, апострофы, латинская диакритика."""
+    if not text:
+        return ""
+    s = text.strip().lower().translate(_BLACKLIST_CHAR_TRANS)
+    out = []
+    for ch in s:
+        if "a" <= ch <= "z" or "а" <= ch <= "я" or ch in "іїєґ0123456789":
+            out.append(ch)
+        else:
+            decomp = unicodedata.normalize("NFKD", ch)
+            if decomp and "a" <= decomp[0] <= "z":
+                out.append(decomp[0])
+            else:
+                out.append(ch)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def _split_artist_tokens(norm_text: str) -> list[str]:
+    """Разбивает строку исполнителей/названия на отдельные токены для exact-матчинга."""
+    tokens = [norm_text]
+    for part in _ARTIST_TOKEN_SPLIT_RE.split(norm_text):
+        cleaned = _LEADING_ROLE_RE.sub("", part.strip(" ._-")).strip()
+        if cleaned and cleaned != norm_text:
+            tokens.append(cleaned)
+    return tokens
+
+
+def _get_blacklist_data() -> Optional[tuple[Optional[re.Pattern], frozenset[str]]]:
+    """Кэширует (regex, exact_set) блэклиста в памяти и обновляет только при изменении mtime файла."""
     global _blacklist_cache
     if not os.path.isfile(BLACKLIST_FILE):
         _blacklist_cache = (None, None)
         return None
 
     mtime = os.path.getmtime(BLACKLIST_FILE)
-    cached_mtime, cached_pattern = _blacklist_cache
+    cached_mtime, cached_data = _blacklist_cache
     if cached_mtime == mtime:
-        return cached_pattern
+        return cached_data
+
+    word_entries: set[str] = set()
+    exact_entries: set[str] = set()
 
     with open(BLACKLIST_FILE, "r", encoding="utf-8") as f:
-        entries = sorted(
-            {line.strip().lower() for line in f if len(line.strip()) >= 2},
-            key=len,
-            reverse=True,
-        )
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("="):
+                norm = _normalize_blacklist_text(line[1:])
+                if len(norm) >= 2:
+                    exact_entries.add(norm)
+            else:
+                norm = _normalize_blacklist_text(line)
+                if len(norm) >= 2:
+                    word_entries.add(norm)
 
-    if not entries:
+    if not word_entries and not exact_entries:
         _blacklist_cache = (mtime, None)
         return None
 
-    joined = "|".join(re.escape(e) for e in entries)
-    pattern = re.compile(
-        rf"(?<![a-zа-яёіїєґ0-9])(?:{joined})(?![a-zа-яёіїєґ0-9])",
-        re.IGNORECASE,
-    )
-    _blacklist_cache = (mtime, pattern)
-    return pattern
+    pattern: Optional[re.Pattern] = None
+    if word_entries:
+        sorted_entries = sorted(word_entries, key=len, reverse=True)
+        joined = "|".join(re.escape(e) for e in sorted_entries)
+        pattern = re.compile(
+            rf"(?<![a-zа-яіїєґ0-9])(?:{joined})(?![a-zа-яіїєґ0-9])",
+            re.IGNORECASE,
+        )
+
+    data = (pattern, frozenset(exact_entries))
+    _blacklist_cache = (mtime, data)
+    return data
+
+
+def _get_blacklist_pattern() -> Optional[re.Pattern]:
+    """Обратная совместимость: возвращает скомпилированный regex блэклиста."""
+    data = _get_blacklist_data()
+    return data[0] if data else None
 
 
 def find_blacklisted_artist(artist_text: str) -> Optional[str]:
     """
     Проверяет строку исполнителя на наличие запрещенных артистов из blacklist.txt.
-    Ищет только полные совпадения слов/имён по границам слов.
+    Поддерживает:
+    - обычные записи (полные совпадения слов/имён по границам слов),
+    - записи с префиксом `=` (точное совпадение имени артиста целиком, для коротких/общих слов).
     """
     if not artist_text:
         return None
 
-    pattern = _get_blacklist_pattern()
-    if pattern is None:
+    data = _get_blacklist_data()
+    if data is None:
         return None
 
-    match = pattern.search(artist_text.lower())
-    return match.group(0) if match else None
+    pattern, exact_set = data
+    norm_text = _normalize_blacklist_text(artist_text)
+    if not norm_text:
+        return None
+
+    if exact_set:
+        for token in _split_artist_tokens(norm_text):
+            if token in exact_set:
+                return token
+
+    if pattern is not None:
+        match = pattern.search(norm_text)
+        if match:
+            return match.group(0)
+
+    return None
 
 
 COVER_MAX_DIM = 400
