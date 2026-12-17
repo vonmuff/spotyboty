@@ -19,6 +19,7 @@ _last_alert_at: dict[str, float] = {}
 COOKIE_ALERT_COOLDOWN_SEC = 6 * 3600
 YTDLP_ERROR_ALERT_COOLDOWN_SEC = 4 * 3600
 SPOTIFY_KEY_ALERT_COOLDOWN_SEC = 12 * 3600
+USER_ACTIVITY_ALERT_COOLDOWN_SEC = 30 * 60
 WATCHDOG_INTERVAL_SEC = 60
 WATCHDOG_FAIL_THRESHOLD = 2
 
@@ -67,6 +68,42 @@ async def send_admin_alert(key: str, text: str, cooldown_sec: float = 0.0) -> No
         await _bot.send_message(chat_id=ADMIN_ID, text=text, parse_mode="HTML")
     except Exception as e:
         logger.warning("Failed to send admin alert (%s): %s", key, e)
+
+
+def notify_user_activity(
+    user_id: int,
+    username: Optional[str] = None,
+    full_name: Optional[str] = None,
+    source: str = "Чат бота",
+    detail: str = "",
+) -> None:
+    """Шлёт админу уведомление с тегом пользователя при его активности (не чаще 1 раза в 30 мин на юзера)."""
+    if not _bot or not ADMIN_ID or not user_id or user_id == ADMIN_ID:
+        return
+
+    safe_name = html.escape((full_name or "").strip())
+    clean_username = (username or "").strip().lstrip("@")
+    if clean_username:
+        tag = f"@{html.escape(clean_username)}"
+        who = f"{tag} ({safe_name})" if safe_name else tag
+    else:
+        label = safe_name or f"id {user_id}"
+        who = f'<a href="tg://user?id={user_id}">{label}</a>'
+
+    lines = [
+        f"👤 <b>Активность в боте</b> ({html.escape(source)})",
+        f"Пользователь: {who} · <code>{user_id}</code>",
+    ]
+    clean_detail = (detail or "").strip()
+    if clean_detail:
+        lines.append(f"Запрос: <code>{html.escape(clean_detail[:80])}</code>")
+
+    msg = "\n".join(lines)
+    key = f"user_activity:{user_id}"
+    try:
+        asyncio.create_task(send_admin_alert(key, msg, USER_ACTIVITY_ALERT_COOLDOWN_SEC))
+    except RuntimeError:
+        pass
 
 
 def check_ytdlp_error_for_cookies(err_text: str) -> None:

@@ -3,6 +3,8 @@ from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware, types
 
+from services.alerts import notify_user_activity
+
 MENU_BUTTONS = {
     "How to use",
     "About",
@@ -30,6 +32,15 @@ class ThrottlingMiddleware(BaseMiddleware):
         event: types.Message,
         data: Dict[str, Any],
     ) -> Any:
+        if event.from_user:
+            notify_user_activity(
+                user_id=event.from_user.id,
+                username=event.from_user.username,
+                full_name=event.from_user.full_name,
+                source="Чат бота",
+                detail=(event.text or "")[:80],
+            )
+
         if not event.text or event.text.startswith("/") or event.text in MENU_BUTTONS:
             return await handler(event, data)
 

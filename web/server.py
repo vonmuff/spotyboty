@@ -169,8 +169,8 @@ def verify_pwa_token(token: Optional[str], purpose: str = "session") -> Optional
     return user_id
 
 
-def _get_authenticated_user_id(request: web.Request, allow_query: bool = False) -> Optional[int]:
-    """Проверяет Telegram WebApp initData либо подписанную PWA-сессию (cookie sb_session)."""
+def _get_authenticated_user(request: web.Request, allow_query: bool = False) -> tuple[Optional[int], Optional[str], Optional[str]]:
+    """Возвращает (user_id, username, full_name) из initData либо (user_id, None, None) из PWA-сессии."""
     init_data = request.headers.get("X-Telegram-Init-Data", "").strip()
     if not init_data and allow_query:
         init_data = request.query.get("init_data", "").strip()
@@ -178,13 +178,23 @@ def _get_authenticated_user_id(request: web.Request, allow_query: bool = False) 
         try:
             parsed = safe_parse_webapp_init_data(token=bot_instance.token, init_data=init_data)
             if parsed.user:
-                return parsed.user.id
+                parts = [p for p in (parsed.user.first_name, parsed.user.last_name) if p]
+                full_name = " ".join(parts) if parts else None
+                return parsed.user.id, parsed.user.username, full_name
         except ValueError:
             pass
     cookie_token = request.cookies.get(PWA_SESSION_COOKIE, "").strip()
     if cookie_token:
-        return verify_pwa_token(cookie_token, purpose="session")
-    return None
+        uid = verify_pwa_token(cookie_token, purpose="session")
+        if uid is not None:
+            return uid, None, None
+    return None, None, None
+
+
+def _get_authenticated_user_id(request: web.Request, allow_query: bool = False) -> Optional[int]:
+    """Проверяет Telegram WebApp initData либо подписанную PWA-сессию (cookie sb_session)."""
+    user_id, _, _ = _get_authenticated_user(request, allow_query=allow_query)
+    return user_id
 
 
 def sign_media_token(item_id: str, exp: Optional[int] = None) -> tuple[int, str]:
@@ -442,9 +452,11 @@ async def create_pwa_login_link(request):
 
 @routes.get('/api/playlist')
 async def get_playlist(request):
-    user_id = _get_authenticated_user_id(request)
+    user_id, username, full_name = _get_authenticated_user(request)
     if user_id is None:
         return web.json_response({'error': 'Unauthorized'}, status=401)
+    from services.alerts import notify_user_activity
+    notify_user_activity(user_id=user_id, username=username, full_name=full_name, source="Mini App")
         
     async with aiosqlite.connect(DB_PATH) as conn:
         async with conn.execute("""
