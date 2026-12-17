@@ -26,6 +26,7 @@
         || sp.has('track')
     ) {
         stageEl.remove();
+        if (typeof applyTelegramTheme === 'function') applyTelegramTheme(true);
         if (typeof window.signalAppReady === 'function') window.signalAppReady();
         return;
     }
@@ -374,6 +375,7 @@
         }
         if (typeof haptic === 'function') haptic('light');
         stageEl.classList.add('leaving');
+        if (typeof applyTelegramTheme === 'function') applyTelegramTheme(false);
 
         // Блокируем мобильный ghost-click, чтобы тап по фону заставки не проваливался в трек под ней
         const swallowGhostClick = (ev) => {

@@ -320,6 +320,11 @@ function setTelegramHeaderColorSmooth(targetHex, instant = false) {
     tgHeaderMorphRafId = requestAnimationFrame(step);
 }
 
+function isIntroStageActive() {
+    const el = document.getElementById('introStage');
+    return Boolean(el && !el.classList.contains('leaving'));
+}
+
 function applyTelegramTheme(instant = false) {
     const scheme = tg.colorScheme || 'dark';
     const fpTheme = getEffectiveFullPlayerTheme();
@@ -329,9 +334,11 @@ function applyTelegramTheme(instant = false) {
         document.documentElement.style.setProperty('--accent-fg', computeAccentFg(userSettings.accent));
     }
     const bgColor = tg.themeParams?.bg_color || (scheme === 'light' ? '#ffffff' : '#0f0f13');
-    const targetColor = isFullPlayerOpen
-        ? (fpTheme === 'light' ? '#ffffff' : '#0f0f13')
-        : bgColor;
+    const targetColor = isIntroStageActive()
+        ? '#0a0a0d'
+        : isFullPlayerOpen
+            ? (fpTheme === 'light' ? '#ffffff' : '#0f0f13')
+            : bgColor;
     setTelegramHeaderColorSmooth(targetColor, instant);
 }
 
