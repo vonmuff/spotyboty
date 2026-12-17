@@ -4432,3 +4432,41 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
     cursor: pointer;
     flex-shrink: 0;
 }
+
+/* =========================================================
+   Phosphor Icons — Regular resting + Duotone hover/active
+   ========================================================= */
+.ph-icon {
+    display: inline-block;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.ph-icon .ph-tone {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.ph-icon.ph-duotone-always .ph-tone {
+    opacity: 0.16;
+}
+
+.header-icon-btn:hover .ph-tone,
+.header-icon-btn:focus-visible .ph-tone,
+.header-icon-btn.active .ph-tone,
+.header-icon-btn.room-live .ph-tone,
+.icon-btn:hover .ph-tone,
+.icon-btn:focus-visible .ph-tone,
+.ctrl-btn:hover .ph-tone,
+.ctrl-btn.active .ph-tone,
+.fp-ctrl-btn:hover .ph-tone,
+.fp-ctrl-btn.active .ph-tone,
+.action-sheet-btn:hover .ph-tone,
+.action-sheet-btn:focus-visible .ph-tone {
+    opacity: 0.24;
+}
+
+.ctrl-btn.active .ph-icon,
+.fp-ctrl-btn.active .ph-icon {
+    stroke-width: 22;
+}

@@ -100,7 +100,7 @@ function renderStatsContent(data) {
         `
         : '';
 
-    const noteFallbackSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+    const noteFallbackSvg = '<svg class="ph-icon ph-duotone-always" width="19" height="19" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="ph-tone" cx="180" cy="172" r="28" fill="currentColor" stroke="none"/><circle class="ph-tone" cx="52" cy="204" r="28" fill="currentColor" stroke="none"/><circle cx="180" cy="172" r="28"/><circle cx="52" cy="204" r="28"/><line x1="208" y1="80" x2="80" y2="112"/><polyline points="80 204 80 64 208 32 208 172"/></svg>';
     const tracksHtml = data.top_tracks.length > 0
         ? `
             <div class="stats-card">

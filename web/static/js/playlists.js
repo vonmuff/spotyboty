@@ -1551,7 +1551,7 @@ function renderTracks(options = {}) {
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';
         const dragHandleHtml = canReorderTracks
-            ? `<div class="drag-handle" aria-label="Drag to reorder"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>`
+            ? `<div class="drag-handle" aria-label="Drag to reorder"><svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><circle cx="92" cy="60" r="12"/><circle cx="164" cy="60" r="12"/><circle cx="92" cy="128" r="12"/><circle cx="164" cy="128" r="12"/><circle cx="92" cy="196" r="12"/><circle cx="164" cy="196" r="12"/></svg></div>`
             : '';
 
         const isSavedOffline = offlineAudioIds.has(track.file_id);
@@ -1570,7 +1570,7 @@ function renderTracks(options = {}) {
                 <div class="cover-wrapper">
                     <img src="${coverUrl}" alt="" loading="${imgLoadingAttr}" decoding="${imgDecodingAttr}"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <span class="cover-fallback" style="display:none;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+                    <span class="cover-fallback" style="display:none;"><svg class="ph-icon ph-duotone-always" width="21" height="21" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="ph-tone" cx="180" cy="172" r="28" fill="currentColor" stroke="none"/><circle class="ph-tone" cx="52" cy="204" r="28" fill="currentColor" stroke="none"/><circle cx="180" cy="172" r="28"/><circle cx="52" cy="204" r="28"/><line x1="208" y1="80" x2="80" y2="112"/><polyline points="80 204 80 64 208 32 208 172"/></svg></span>
                     ${eqHtml}
                 </div>
                 <div class="track-info">
@@ -1579,10 +1579,10 @@ function renderTracks(options = {}) {
                 </div>
                 <div class="track-actions">
                     <button class="icon-btn" aria-label="Send to chat" data-action="send">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                        <svg class="ph-icon" width="17" height="17" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ph-tone" d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z" fill="currentColor" stroke="none"/><line x1="108" y1="148" x2="160" y2="96"/><path d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z"/></svg>
                     </button>
                     <button class="icon-btn delete" aria-label="${deleteSwipeLabel}" data-action="delete">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                        <svg class="ph-icon" width="17" height="17" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ph-tone" d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56Z" fill="currentColor" stroke="none"/><line x1="216" y1="56" x2="40" y2="56"/><line x1="104" y1="104" x2="104" y2="168"/><line x1="152" y1="104" x2="152" y2="168"/><path d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56"/><path d="M168,56V40a16,16,0,0,0-16-16H104A16,16,0,0,0,88,40V56"/></svg>
                     </button>
                 </div>
             </div>
