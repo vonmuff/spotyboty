@@ -1551,7 +1551,7 @@ function renderTracks(options = {}) {
             ? `<div class="eq-overlay ${isPaused ? 'paused' : ''}"><span></span><span></span><span></span></div>`
             : '';
         const dragHandleHtml = canReorderTracks
-            ? `<div class="drag-handle" aria-label="Drag to reorder"><svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><circle cx="92" cy="60" r="12"/><circle cx="164" cy="60" r="12"/><circle cx="92" cy="128" r="12"/><circle cx="164" cy="128" r="12"/><circle cx="92" cy="196" r="12"/><circle cx="164" cy="196" r="12"/></svg></div>`
+            ? `<div class="drag-handle" aria-label="Drag to reorder"><svg class="ios-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg></div>`
             : '';
 
         const isSavedOffline = offlineAudioIds.has(track.file_id);
@@ -1570,7 +1570,7 @@ function renderTracks(options = {}) {
                 <div class="cover-wrapper">
                     <img src="${coverUrl}" alt="" loading="${imgLoadingAttr}" decoding="${imgDecodingAttr}"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                    <span class="cover-fallback" style="display:none;"><svg class="ph-icon" width="19" height="19" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="180" cy="172" r="28"/><circle cx="52" cy="204" r="28"/><line x1="208" y1="80" x2="80" y2="112"/><polyline points="80 204 80 64 208 32 208 172"/></svg></span>
+                    <span class="cover-fallback" style="display:none;"><svg class="ios-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.5V6.2l11-2.2v11.3"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15.3" r="2.5"/></svg></span>
                     ${eqHtml}
                 </div>
                 <div class="track-info">
@@ -1579,10 +1579,10 @@ function renderTracks(options = {}) {
                 </div>
                 <div class="track-actions">
                     <button class="icon-btn" aria-label="Send to chat" data-action="send">
-                        <svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="108" y1="148" x2="160" y2="96"/><path d="M210.3,35.9,23.9,88.4a8,8,0,0,0-1.2,15l85.6,40.5a7.8,7.8,0,0,1,3.8,3.8l40.5,85.6a8,8,0,0,0,15-1.2L220.1,45.7A7.9,7.9,0,0,0,210.3,35.9Z"/></svg>
+                        <svg class="ios-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 3.6L3.6 9.9a.7.7 0 0 0 0 1.3l6.8 2.4 2.4 6.8a.7.7 0 0 0 1.3 0l6.3-16.8Z"/><path d="M10.4 13.6l9.6-9.6"/></svg>
                     </button>
                     <button class="icon-btn delete" aria-label="${deleteSwipeLabel}" data-action="delete">
-                        <svg class="ph-icon" width="15" height="15" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="216" y1="56" x2="40" y2="56"/><line x1="104" y1="104" x2="104" y2="168"/><line x1="152" y1="104" x2="152" y2="168"/><path d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56"/><path d="M168,56V40a16,16,0,0,0-16-16H104A16,16,0,0,0,88,40V56"/></svg>
+                        <svg class="ios-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 7h15M9.5 7V5.2a1.2 1.2 0 0 1 1.2-1.2h2.6a1.2 1.2 0 0 1 1.2 1.2V7m-8 0l.8 11.4a1.8 1.8 0 0 0 1.8 1.6h5.8a1.8 1.8 0 0 0 1.8-1.6L17.5 7M10 11v5M14 11v5"/></svg>
                     </button>
                 </div>
             </div>

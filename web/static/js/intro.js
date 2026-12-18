@@ -153,7 +153,7 @@
             centerEl.setAttribute('aria-label', 'Add your first track');
             centerEl.innerHTML = `
                 <span class="sg-node-circle sg-add-circle">
-                    <svg class="ph-icon" width="24" height="24" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="48" y1="128" x2="208" y2="128"/><line x1="128" y1="48" x2="128" y2="208"/></svg>
+                    <svg class="ios-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                 </span>
                 <span class="sg-node-label">Add track</span>
             `;

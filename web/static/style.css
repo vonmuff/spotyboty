@@ -146,7 +146,7 @@ body.has-player .scroll-top-btn {
 }
 
 .header-icon-btn {
-    background: var(--surface-chip);
+    background: transparent;
     border: none;
     color: var(--text-secondary);
     width: 34px;
@@ -156,15 +156,18 @@ body.has-player .scroll-top-btn {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.2s, color 0.2s, transform 0.15s;
+    opacity: 0.84;
+    transition: background 0.18s ease, color 0.18s ease, opacity 0.18s ease, transform 0.14s ease;
 }
 
 .header-icon-btn:hover {
-    background: var(--surface-chip-hover);
+    background: var(--surface-chip);
     color: var(--text-primary);
+    opacity: 1;
 }
 
 .header-icon-btn:active {
+    background: var(--surface-chip-hover);
     transform: scale(0.92);
 }
 
@@ -1209,26 +1212,41 @@ body.has-player .undo-toast {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: color 0.15s ease, background 0.15s ease;
+    transition: color 0.15s ease, background 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
+}
+
+.ctrl-btn.ctrl-secondary {
+    color: var(--text-secondary);
+    opacity: 0.8;
+}
+
+.ctrl-btn.ctrl-secondary:hover {
+    color: var(--text-primary);
+    opacity: 1;
 }
 
 .ctrl-btn:hover {
     background: var(--surface-chip);
 }
 
+.ctrl-btn:active {
+    transform: scale(0.9);
+}
+
 .ctrl-btn.play-pause {
-    background: var(--accent);
-    color: var(--accent-fg);
-    width: 40px;
-    height: 40px;
+    background: transparent;
+    color: var(--text-primary);
+    width: 38px;
+    height: 38px;
 }
 
 .ctrl-btn.play-pause:hover {
-    background: var(--accent-hover);
+    background: var(--surface-chip);
 }
 
 .ctrl-btn.active-mode {
     color: var(--accent);
+    opacity: 1;
 }
 
 /* Ползунок громкости — только на ПК (на телефонах скрыт) */
@@ -2022,7 +2040,7 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
 .fp-ctrl-btn {
     background: none;
     border: none;
-    color: rgba(255, 255, 255, 0.85);
+    color: rgba(255, 255, 255, 0.9);
     width: 46px;
     height: 46px;
     border-radius: 50%;
@@ -2030,11 +2048,15 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: transform 0.12s ease, color 0.2s ease, background 0.2s ease;
+    transition: transform 0.12s ease, color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
+}
+
+.fp-ctrl-btn.fp-ctrl-secondary {
+    color: rgba(255, 255, 255, 0.56);
 }
 
 .fp-ctrl-btn:active {
-    transform: scale(0.92);
+    transform: scale(0.9);
 }
 
 .fp-ctrl-btn.active-mode {
@@ -2042,20 +2064,21 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
 }
 
 .fp-ctrl-btn.play-pause {
-    width: 64px;
-    height: 64px;
-    background: var(--accent);
-    color: var(--accent-fg);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    width: 58px;
+    height: 58px;
+    background: transparent;
+    color: #ffffff;
+    box-shadow: none;
     transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
 }
 
 .fp-ctrl-btn.play-pause:active {
+    background: rgba(255, 255, 255, 0.12);
     transform: scale(0.9);
 }
 
 .fp-ctrl-btn.play-pause:hover {
-    background: var(--accent-hover);
+    background: rgba(255, 255, 255, 0.1);
 }
 
 /* ===== Light Pastel Fullscreen Player ===== */
@@ -2116,12 +2139,21 @@ body.cover-halo.cover-beat .full-player.open.is-playing .fp-art-halo {
     color: var(--text-primary);
 }
 
+:root[data-fp-theme="light"] .fp-ctrl-btn.fp-ctrl-secondary {
+    color: var(--text-secondary);
+}
+
 :root[data-fp-theme="light"] .fp-ctrl-btn.active-mode {
     color: var(--accent);
 }
 
 :root[data-fp-theme="light"] .fp-ctrl-btn.play-pause {
-    color: #ffffff;
+    color: var(--text-primary);
+}
+
+:root[data-fp-theme="light"] .fp-ctrl-btn.play-pause:hover,
+:root[data-fp-theme="light"] .fp-ctrl-btn.play-pause:active {
+    background: rgba(0, 0, 0, 0.06);
 }
 
 /* ===== User Preference Modifiers ===== */
@@ -4434,15 +4466,19 @@ body.view-bento-grid .track-item .track-actions .icon-btn {
 }
 
 /* =========================================================
-   Minimal Phosphor Light Icons
+   iOS / Apple Music Style Icons (SF Symbols Aesthetic)
    ========================================================= */
-.ph-icon {
+.ios-icon {
     display: inline-block;
     flex-shrink: 0;
     vertical-align: middle;
 }
 
-.ctrl-btn.active .ph-icon,
-.fp-ctrl-btn.active .ph-icon {
-    stroke-width: 18;
+.ios-play {
+    transform: translateX(1px);
+}
+
+.ctrl-btn.active-mode .ios-icon,
+.fp-ctrl-btn.active-mode .ios-icon {
+    stroke-width: 1.95;
 }
