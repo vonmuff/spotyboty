@@ -1,6 +1,8 @@
 import asyncio
+import html
 import logging
 import os
+import re
 import tempfile
 import time
 from datetime import datetime, timedelta
@@ -251,58 +253,138 @@ async def cmd_backup(message: types.Message):
         await status_msg.edit_text(f"❌ Ошибка бэкапа: <code>{e}</code>", parse_mode="HTML")
 
 
+async def _find_cached_rows_by_audio(
+    conn: aiosqlite.Connection,
+    audio: types.Audio,
+) -> list[tuple[str, str, Optional[str], Optional[str]]]:
+    """Ищет трек в tracks сначала по file_id, а если Telegram выдал новый file_id — по title/performer."""
+    async with conn.execute(
+        "SELECT url, file_id, title, performer FROM tracks WHERE file_id = ?",
+        (audio.file_id,),
+    ) as cur:
+        rows = await cur.fetchall()
+    if rows:
+        return rows
+
+    a_title = (audio.title or "").strip().lower()
+    a_perf = (audio.performer or "").strip().lower()
+    if not a_title:
+        return []
+
+    async with conn.execute(
+        "SELECT url, file_id, title, performer FROM tracks WHERE title IS NOT NULL"
+    ) as cur:
+        all_rows = await cur.fetchall()
+
+    matched = []
+    for row in all_rows:
+        r_title = (row[2] or "").strip().lower()
+        r_perf = (row[3] or "").strip().lower()
+        if r_title == a_title and (not a_perf or not r_perf or r_perf == a_perf):
+            matched.append(row)
+    return matched
+
+
+async def _find_cached_rows_by_arg(
+    conn: aiosqlite.Connection,
+    raw_arg: str,
+) -> tuple[list[tuple[str, str, Optional[str], Optional[str]]], Optional[str]]:
+    """
+    Ищет треки в tracks по ссылке (точное совпадение URL) или по названию/исполнителю (кириллица поддерживается).
+    Возвращает (rows, error_text).
+    """
+    norm_arg = await normalize_query(raw_arg)
+    is_url = norm_arg.startswith(("http://", "https://")) or any(
+        d in norm_arg.lower() for d in ("spotify.com", "deezer.com", "youtube.com", "youtu.be", "soundcloud.com")
+    )
+    async with conn.execute(
+        "SELECT url, file_id, title, performer FROM tracks WHERE url = ? OR lower(url) = ?",
+        (norm_arg, norm_arg.lower()),
+    ) as cur:
+        rows = await cur.fetchall()
+    if rows or is_url:
+        return rows, None
+
+    words = [w for w in re.findall(r"[a-zа-яёіїєґ0-9]+", raw_arg.lower()) if len(w) >= 2]
+    if not words or len(raw_arg.strip()) < 3:
+        return [], "⚠️ Слишком короткий запрос для поиска по названию (минимум 3 символа)."
+
+    async with conn.execute("SELECT url, file_id, title, performer FROM tracks") as cur:
+        all_rows = await cur.fetchall()
+
+    matched = []
+    for row in all_rows:
+        haystack = f"{row[3] or ''} {row[2] or ''} {row[0] or ''}".lower()
+        if all(w in haystack for w in words):
+            matched.append(row)
+
+    if len(matched) > 10:
+        return [], (
+            f"⚠️ Найдено слишком много треков (<code>{len(matched)}</code>). "
+            f"Уточни запрос (исполнитель + название) или используй Reply на аудио."
+        )
+    return matched, None
+
+
+async def _delete_cached_rows(
+    conn: aiosqlite.Connection,
+    rows: list[tuple[str, str, Optional[str], Optional[str]]],
+) -> None:
+    if not rows:
+        return
+    urls = list({r[0] for r in rows if r[0]})
+    fids = list({r[1] for r in rows if r[1]})
+    if urls:
+        await conn.executemany("DELETE FROM tracks WHERE url = ?", [(u,) for u in urls])
+    if fids:
+        await conn.executemany("DELETE FROM track_audio_meta WHERE file_id = ?", [(f,) for f in fids])
+    await conn.commit()
+    for fid in fids:
+        remove_cached_cover(fid)
+
+
 @router.message(Command("delcache"))
 async def cmd_delcache(message: types.Message):
-    """Удаление битого трека из кэша: Reply на аудио или /delcache <ссылка>."""
+    """Удаление битого трека из кэша: Reply на аудио или /delcache <ссылка или название>."""
     if message.from_user.id != ADMIN_ID:
         return
 
     removed_rows: list[tuple[str, str, Optional[str], Optional[str]]] = []
 
     if message.reply_to_message and message.reply_to_message.audio:
-        target_fid = message.reply_to_message.audio.file_id
+        audio = message.reply_to_message.audio
         async with aiosqlite.connect(DB_PATH) as conn:
-            async with conn.execute(
-                "SELECT url, file_id, title, performer FROM tracks WHERE file_id = ?",
-                (target_fid,),
-            ) as cur:
-                removed_rows = await cur.fetchall()
-            await conn.execute("DELETE FROM tracks WHERE file_id = ?", (target_fid,))
-            await conn.commit()
-        remove_cached_cover(target_fid)
+            removed_rows = await _find_cached_rows_by_audio(conn, audio)
+            await _delete_cached_rows(conn, removed_rows)
+        remove_cached_cover(audio.file_id)
     else:
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) < 2 or not parts[1].strip():
             await message.answer(
                 "Использование:\n"
                 "• Ответь (Reply) командой <code>/delcache</code> на неправильное аудио\n"
-                "• Или напиши <code>/delcache &lt;ссылка&gt;</code>",
+                "• Или напиши <code>/delcache &lt;ссылка или название&gt;</code>",
                 parse_mode="HTML",
             )
             return
         raw_arg = parts[1].strip()
-        norm_arg = await normalize_query(raw_arg)
         async with aiosqlite.connect(DB_PATH) as conn:
-            async with conn.execute(
-                "SELECT url, file_id, title, performer FROM tracks WHERE url = ? OR lower(url) = ?",
-                (norm_arg, norm_arg.lower()),
-            ) as cur:
-                removed_rows = await cur.fetchall()
-            await conn.execute(
-                "DELETE FROM tracks WHERE url = ? OR lower(url) = ?",
-                (norm_arg, norm_arg.lower()),
-            )
-            await conn.commit()
-        for _, fid, _, _ in removed_rows:
-            remove_cached_cover(fid)
+            removed_rows, err_text = await _find_cached_rows_by_arg(conn, raw_arg)
+            if err_text:
+                await message.answer(err_text, parse_mode="HTML")
+                return
+            await _delete_cached_rows(conn, removed_rows)
 
     if not removed_rows:
         await message.answer("ℹ️ Этот трек не найден в кэше (таблице <code>tracks</code>).", parse_mode="HTML")
         return
 
-    urls_list = "\n".join(f"• <code>{r[0]}</code>" for r in removed_rows[:5])
+    lines = []
+    for url, _, title, performer in removed_rows[:10]:
+        label = f"{performer} — {title}" if (title or performer) else url
+        lines.append(f"• {html.escape(label)} (<code>{html.escape(url)}</code>)")
     await message.answer(
-        f"🗑 Удалено из кэша записей: <code>{len(removed_rows)}</code>\n{urls_list}",
+        f"🗑 Удалено из кэша записей: <code>{len(removed_rows)}</code>\n" + "\n".join(lines),
         parse_mode="HTML",
     )
 
@@ -317,33 +399,25 @@ async def cmd_recache(message: types.Message):
     removed_fids: list[str] = []
 
     if message.reply_to_message and message.reply_to_message.audio:
-        target_fid = message.reply_to_message.audio.file_id
+        audio = message.reply_to_message.audio
         async with aiosqlite.connect(DB_PATH) as conn:
-            async with conn.execute(
-                "SELECT url, file_id FROM tracks WHERE file_id = ?",
-                (target_fid,),
-            ) as cur:
-                rows = await cur.fetchall()
-            await conn.execute("DELETE FROM tracks WHERE file_id = ?", (target_fid,))
-            await conn.commit()
-        removed_fids = [target_fid] + [r[1] for r in rows if r[1]]
+            rows = await _find_cached_rows_by_audio(conn, audio)
+            await _delete_cached_rows(conn, rows)
+        removed_fids = [audio.file_id] + [r[1] for r in rows if r[1]]
         if rows:
             target_url = rows[0][0]
     else:
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) >= 2 and parts[1].strip():
-            target_url = await normalize_query(parts[1].strip())
+            raw_arg = parts[1].strip()
             async with aiosqlite.connect(DB_PATH) as conn:
-                async with conn.execute(
-                    "SELECT file_id FROM tracks WHERE url = ? OR lower(url) = ?",
-                    (target_url, target_url.lower()),
-                ) as cur:
-                    removed_fids = [r[0] for r in await cur.fetchall() if r[0]]
-                await conn.execute(
-                    "DELETE FROM tracks WHERE url = ? OR lower(url) = ?",
-                    (target_url, target_url.lower()),
-                )
-                await conn.commit()
+                rows, err_text = await _find_cached_rows_by_arg(conn, raw_arg)
+                if err_text:
+                    await message.answer(err_text, parse_mode="HTML")
+                    return
+                await _delete_cached_rows(conn, rows)
+            removed_fids = [r[1] for r in rows if r[1]]
+            target_url = rows[0][0] if rows else await normalize_query(raw_arg)
 
     for fid in set(removed_fids):
         remove_cached_cover(fid)
@@ -352,7 +426,7 @@ async def cmd_recache(message: types.Message):
         await message.answer(
             "Использование:\n"
             "• Ответь (Reply) командой <code>/recache</code> на аудио из кэша\n"
-            "• Или напиши <code>/recache &lt;ссылка&gt;</code>",
+            "• Или напиши <code>/recache &lt;ссылка или название&gt;</code>",
             parse_mode="HTML",
         )
         return
