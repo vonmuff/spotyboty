@@ -4,6 +4,83 @@ let lastTrackSwitchAt = 0;
 let prefetchTimer = null;
 let prefetchController = null;
 const prefetchedStreamUrls = new Set();
+let audioRetryCount = 0;
+let audioRetrySeq = 0;
+let audioStartWatchdog = null;
+const MAX_AUDIO_RETRIES = 2;
+
+function clearAudioStartWatchdog() {
+    if (audioStartWatchdog) {
+        clearTimeout(audioStartWatchdog);
+        audioStartWatchdog = null;
+    }
+}
+
+async function retryActiveTrackPlayback(seq, reason = 'error') {
+    if (seq !== audioSwitchSeq || !currentFileId) return;
+    if (audioRetrySeq !== seq) {
+        audioRetrySeq = seq;
+        audioRetryCount = 0;
+    }
+    if (audioRetryCount >= MAX_AUDIO_RETRIES) {
+        isSwitchingTrack = false;
+        applyEffectiveAudioLevel(1, getTargetVolume());
+        updatePlayButtons(false);
+        return;
+    }
+    audioRetryCount += 1;
+    const attempt = audioRetryCount;
+
+    // На первой попытке при сетевой/403 ошибке тихо освежаем токены /api/playlist
+    if (attempt === 1 && !isOfflineMode && typeof refreshPlaylistSilently === 'function') {
+        try {
+            await refreshPlaylistSilently(null, true);
+        } catch (e) {}
+        if (seq !== audioSwitchSeq) return;
+    }
+
+    const freshTrack = allTracks.find(t => t.file_id === currentFileId) || filteredTracks.find(t => t.file_id === currentFileId);
+    if (!freshTrack || !freshTrack.stream_url) {
+        isSwitchingTrack = false;
+        updatePlayButtons(false);
+        return;
+    }
+
+    // Если трек есть в оффлайне, но blob упал — пробуем сеть, и наоборот
+    const baseUrl = freshTrack.stream_url;
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const retryUrl = `${baseUrl}${sep}_r=${attempt}_${Date.now() % 100000}`;
+
+    isSwitchingTrack = true;
+    try { audio.pause(); } catch (e) {}
+    audio.src = retryUrl;
+    audio.load();
+    applyPlaybackRate();
+    if (typeof ensureAudioFxReady === 'function') ensureAudioFxReady();
+
+    const targetVol = getTargetVolume();
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+        p.then(() => {
+            if (seq !== audioSwitchSeq) return;
+            if (userSettings.audioFade) {
+                fadeAudioVolume(0, targetVol, 320);
+            } else {
+                applyEffectiveAudioLevel(1, targetVol);
+            }
+        }).catch((err) => {
+            if (seq !== audioSwitchSeq) return;
+            if (err && err.name === 'AbortError') return;
+            if (err && err.name === 'NotAllowedError') {
+                isSwitchingTrack = false;
+                applyEffectiveAudioLevel(1, targetVol);
+                updatePlayButtons(false);
+                return;
+            }
+            setTimeout(() => retryActiveTrackPlayback(seq, 'play-reject'), 350 * attempt);
+        });
+    }
+}
 
 function cancelNextTrackPrefetch() {
     if (prefetchTimer) {
@@ -54,13 +131,16 @@ function scheduleNextTrackPrefetch() {
 }
 
 function playTrackById(fileId, shouldScroll = false) {
-    const track = filteredTracks.find(t => t.file_id === fileId) || allTracks.find(t => t.file_id === fileId);
+    const track = allTracks.find(t => t.file_id === fileId) || filteredTracks.find(t => t.file_id === fileId);
     if (!track) return;
     if (listenSession.fileId && listenSession.fileId !== track.file_id) {
         flushListenSession(false);
     }
     currentFileId = track.file_id;
     const switchSeq = ++audioSwitchSeq;
+    audioRetrySeq = switchSeq;
+    audioRetryCount = 0;
+    clearAudioStartWatchdog();
     const now = performance.now();
     const isRapidSkip = (now - lastTrackSwitchAt) < 320;
     lastTrackSwitchAt = now;
@@ -112,10 +192,26 @@ function playTrackById(fileId, shouldScroll = false) {
 
     const playResolvedSrc = (resolvedSrc) => {
         if (switchSeq !== audioSwitchSeq) return;
+        const needReload = Boolean(audio.error) || audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
         audio.src = resolvedSrc;
+        if (needReload) {
+            try { audio.load(); } catch (e) {}
+        }
         applyPlaybackRate();
         if (typeof applyAudioFxForTrack === 'function') applyAudioFxForTrack(track);
+        if (typeof ensureAudioFxReady === 'function') ensureAudioFxReady();
         saveLastTrackState(true);
+
+        // Страховка от зависшего первого запроса (Telegram CDN hiccup / WebView stall)
+        clearAudioStartWatchdog();
+        audioStartWatchdog = setTimeout(() => {
+            audioStartWatchdog = null;
+            if (switchSeq !== audioSwitchSeq) return;
+            if (audio.readyState < 2 && (isSwitchingTrack || (!audio.paused && audio.currentTime === 0))) {
+                retryActiveTrackPlayback(switchSeq, 'stall-watchdog');
+            }
+        }, 7000);
+
         const targetVol = getTargetVolume();
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.then === 'function') {
@@ -130,9 +226,14 @@ function playTrackById(fileId, shouldScroll = false) {
             }).catch((err) => {
                 if (switchSeq !== audioSwitchSeq) return;
                 if (err && err.name === 'AbortError') return;
-                isSwitchingTrack = false;
-                applyEffectiveAudioLevel(1, targetVol);
-                updatePlayButtons(false);
+                if (err && err.name === 'NotAllowedError') {
+                    clearAudioStartWatchdog();
+                    isSwitchingTrack = false;
+                    applyEffectiveAudioLevel(1, targetVol);
+                    updatePlayButtons(false);
+                    return;
+                }
+                retryActiveTrackPlayback(switchSeq, 'play-catch');
             });
         } else {
             if (userSettings.audioFade) {
@@ -299,10 +400,18 @@ fpRepeatBtn.addEventListener('click', toggleRepeat);
 fpShuffleBtn.addEventListener('click', toggleShuffle);
 
 audio.addEventListener('playing', () => {
+    clearAudioStartWatchdog();
+    audioRetryCount = 0;
     isSwitchingTrack = false;
     updatePlayButtons(true);
     startProgressLoop();
     resumeListenSession();
+});
+audio.addEventListener('error', () => {
+    clearAudioStartWatchdog();
+    if (!currentFileId || !audio.src) return;
+    const seq = audioSwitchSeq;
+    setTimeout(() => retryActiveTrackPlayback(seq, 'media-error'), 250);
 });
 audio.addEventListener('play', () => {
     updatePlayButtons(true);

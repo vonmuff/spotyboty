@@ -421,9 +421,12 @@ function applyAudioFxForTrack(track) {
         ? track.loudness_lufs
         : null;
 
-    if (userSettings.eqEnabled || userSettings.loudnessNorm) {
+    if (userSettings.eqEnabled || userSettings.loudnessNorm || userSettings.coverBeat) {
         ensureAudioFxReady();
     } else if (audioFxCtx) {
+        if (audioFxCtx.state === 'suspended') {
+            audioFxCtx.resume().catch(() => {});
+        }
         applyAudioFxParams();
     }
 

@@ -89,7 +89,12 @@ function restoreLastTrackIfEnabled() {
     setMarqueeText(fpArtist, artistText);
     crossfadeFullPlayerCover(track.cover_url, true);
     if (typeof loadWaveformForTrack === 'function') loadWaveformForTrack(track);
-    if (typeof applyAudioFxForTrack === 'function') applyAudioFxForTrack(track);
+    // Не создаём AudioContext до первого жеста пользователя (иначе WebView держит его в suspended)
+    if (typeof audioFxActiveTrackLufs !== 'undefined') {
+        audioFxActiveTrackLufs = (typeof track.loudness_lufs === 'number' && Number.isFinite(track.loudness_lufs))
+            ? track.loudness_lufs
+            : null;
+    }
 
     pendingResumeTime = typeof saved.time === 'number' && saved.time > 0 ? saved.time : null;
     audio.src = track.stream_url;
@@ -1131,10 +1136,22 @@ async function loadPlaylist() {
         setOfflineMode(false);
         saveOfflineLibrarySnapshot(allTracks, userPlaylists);
 
+        // Всегда обновляем filteredTracks, чтобы подтянуть свежие подписанные stream_url / cover_url
+        // даже когда список треков из IndexedDB-снэпшота не изменился
+        filteredTracks = getSortedTracks(getTracksForActivePlaylist());
+
         if (tracksChanged || playlistsChanged) {
             renderPlaylistTabs();
-            filteredTracks = getSortedTracks(getTracksForActivePlaylist());
             renderTracks({ animateEntrance: !renderedFromSnapshot });
+        }
+        // Если текущий трек на паузе со старым токеном из снэпшота — тихо освежим audio.src
+        if (currentFileId && audio.paused && !offlineAudioIds.has(currentFileId)) {
+            const freshCurrent = allTracks.find(t => t.file_id === currentFileId);
+            if (freshCurrent && freshCurrent.stream_url && !audio.src.endsWith(freshCurrent.stream_url)) {
+                const prevTime = audio.currentTime || 0;
+                if (prevTime > 0 && pendingResumeTime === null) pendingResumeTime = prevTime;
+                audio.src = freshCurrent.stream_url;
+            }
         }
         preloadAllTrackCovers(allTracks);
         if (!getStartupSharedTrackId()) {
@@ -1178,11 +1195,10 @@ async function refreshPlaylistSilently(highlightFileId = null, force = false) {
 
         const tracksChanged = getTracksSignature(nextTracks) !== getTracksSignature(allTracks);
         const playlistsChanged = JSON.stringify(nextPlaylists) !== JSON.stringify(userPlaylists);
-        if (!tracksChanged && !playlistsChanged) return;
 
+        // Всегда обновляем allTracks и filteredTracks ради свежих подписанных stream_url (exp/sig)
         allTracks = nextTracks;
         userPlaylists = nextPlaylists;
-        renderPlaylistTabs();
 
         const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
         const base = getTracksForActivePlaylist();
@@ -1194,6 +1210,19 @@ async function refreshPlaylistSilently(highlightFileId = null, force = false) {
             )
             : base;
         filteredTracks = getSortedTracks(nextFiltered);
+
+        if (currentFileId && audio.paused && !offlineAudioIds.has(currentFileId)) {
+            const freshCurrent = allTracks.find(t => t.file_id === currentFileId);
+            if (freshCurrent && freshCurrent.stream_url && !audio.src.endsWith(freshCurrent.stream_url)) {
+                const prevTime = audio.currentTime || 0;
+                if (prevTime > 0 && pendingResumeTime === null) pendingResumeTime = prevTime;
+                audio.src = freshCurrent.stream_url;
+            }
+        }
+
+        if (!tracksChanged && !playlistsChanged) return;
+
+        renderPlaylistTabs();
         renderTracks({ animateEntrance: false, highlightFileId: highlightFileId || null });
         if (isShuffle) rebuildShuffleQueue();
     } catch (e) {

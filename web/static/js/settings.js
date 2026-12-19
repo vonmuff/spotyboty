@@ -122,6 +122,17 @@ if (volumeMuteBtn) {
 }
 
 function playWithFade() {
+    // Если <audio> уже в состоянии ошибки (например, протух токен или оборвалась сеть) —
+    // перезапускаем трек целиком с авто-обновлением stream_url вместо мёртвого audio.play()
+    if (
+        typeof currentFileId === 'string' &&
+        currentFileId &&
+        typeof playTrackById === 'function' &&
+        (audio.error || audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE || !audio.src)
+    ) {
+        playTrackById(currentFileId, false);
+        return;
+    }
     const wasFadingOut = isAudioFadingOut;
     const resumeFrom = wasFadingOut ? currentFadeLevel : 0;
     cancelAudioFade();
@@ -130,7 +141,17 @@ function playWithFade() {
     const targetVol = getTargetVolume();
     if (!userSettings.audioFade || targetVol <= 0.02) {
         applyEffectiveAudioLevel(1, targetVol);
-        audio.play().catch(() => {});
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+            p.catch((err) => {
+                if (err && err.name === 'AbortError') return;
+                if (typeof currentFileId === 'string' && currentFileId && typeof playTrackById === 'function' && (!err || err.name !== 'NotAllowedError')) {
+                    playTrackById(currentFileId, false);
+                } else if (typeof updatePlayButtons === 'function') {
+                    updatePlayButtons(false);
+                }
+            });
+        }
         return;
     }
     const startVol = targetVol * resumeFrom;
@@ -142,8 +163,14 @@ function playWithFade() {
     }
     const p = audio.play();
     if (p && typeof p.then === 'function') {
-        p.then(() => fadeAudioVolume(startVol, targetVol, 480)).catch(() => {
+        p.then(() => fadeAudioVolume(startVol, targetVol, 480)).catch((err) => {
+            if (err && err.name === 'AbortError') return;
             applyEffectiveAudioLevel(1, targetVol);
+            if (typeof currentFileId === 'string' && currentFileId && typeof playTrackById === 'function' && (!err || err.name !== 'NotAllowedError')) {
+                playTrackById(currentFileId, false);
+            } else if (typeof updatePlayButtons === 'function') {
+                updatePlayButtons(false);
+            }
         });
     } else {
         fadeAudioVolume(startVol, targetVol, 480);
