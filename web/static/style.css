@@ -3757,7 +3757,7 @@ body.reduced-motion .discover-card-enter {
     display: none;
     align-items: center;
     gap: 10px;
-    margin: 0 16px 10px;
+    margin: 10px 0 0;
     padding: 0;
 }
 
