@@ -436,7 +436,7 @@
         <div class="phone-stage">
           <div class="phone" id="phoneFrame" title="Swipe or scroll to switch screens">
             <div class="phone-screen" id="phoneScreen">
-              <img id="screenImgA" src="screenshots/playlist.png" alt="App preview" class="visible">
+              <img id="screenImgA" src="screenshots/playlist.jpg?v=2" alt="App preview" class="visible">
               <img id="screenImgB" src="" alt="App preview">
             </div>
           </div>
@@ -448,64 +448,64 @@
       </div>
 
       <div class="chapters" id="chapters">
-        <article class="chapter active" data-src="screenshots/playlist.png" data-label="01 · Library & Discover">
-          <div class="chapter-num">01 · Library &amp; Discover</div>
-          <h2>Playlists &amp; Spotify import</h2>
-          <p class="chapter-desc">Search Spotify or YouTube Music inside the player, import full playlists with individual covers, and sync live over WebSocket.</p>
+        <article class="chapter active" data-src="screenshots/playlist.jpg?v=2" data-label="01 · Library">
+          <div class="chapter-num">01 · Library</div>
+          <h2>Playlists &amp; instant sync</h2>
+          <p class="chapter-desc">Custom playlists with drag-and-drop ordering, instant IndexedDB startup, and live updates over Phoenix WebSocket.</p>
           <div class="chapter-tags">
-            <span>Phoenix WS</span><span>Spotify Import</span><span>Drag &amp; Drop</span>
+            <span>Phoenix WS</span><span>IndexedDB</span><span>Drag &amp; Drop</span>
           </div>
-          <img class="mobile-shot" src="screenshots/playlist.png" alt="Library">
+          <img class="mobile-shot" src="screenshots/playlist.jpg?v=2" alt="Library">
         </article>
 
-        <article class="chapter" data-src="screenshots/fullscreen.png" data-label="02 · Fullscreen Player">
+        <article class="chapter" data-src="screenshots/fullscreen.jpg?v=2" data-label="02 · Fullscreen Player">
           <div class="chapter-num">02 · Fullscreen Player</div>
           <h2>Cover ambient &amp; 64-bar waveform</h2>
           <p class="chapter-desc">Dominant cover colors drive 6 GPU-friendly backgrounds, a beat-reactive glow halo, and a 60fps waveform progress bar.</p>
           <div class="chapter-tags">
             <span>6 Ambient Modes</span><span>Waveform</span><span>-14 LUFS</span>
           </div>
-          <img class="mobile-shot" src="screenshots/fullscreen.png" alt="Fullscreen Player">
+          <img class="mobile-shot" src="screenshots/fullscreen.jpg?v=2" alt="Fullscreen Player">
         </article>
 
-        <article class="chapter" data-src="screenshots/jam-room.png" data-label="03 · Jam Rooms">
+        <article class="chapter" data-src="screenshots/jam-room.jpg?v=2" data-label="03 · Jam Rooms">
           <div class="chapter-num">03 · Jam Rooms</div>
           <h2>Listen together in sync</h2>
           <p class="chapter-desc">Share a Telegram deep link for synchronized group playback powered by Elixir Phoenix Channels, live presence, and NTP clock sync.</p>
           <div class="chapter-tags">
             <span>Elixir OTP</span><span>Presence</span><span>NTP Sync</span>
           </div>
-          <img class="mobile-shot" src="screenshots/jam-room.png" alt="Jam Rooms">
+          <img class="mobile-shot" src="screenshots/jam-room.jpg?v=2" alt="Jam Rooms">
         </article>
 
-        <article class="chapter" data-src="screenshots/stats.png" data-label="04 · Wrapped Stats">
+        <article class="chapter" data-src="screenshots/stats.jpg?v=2" data-label="04 · Wrapped Stats">
           <div class="chapter-num">04 · Wrapped Stats</div>
           <h2>Honest listening history</h2>
           <p class="chapter-desc">Active playback timer (30s threshold, pauses excluded) with Top Artists, Top Tracks, and 7d / 30d / All-Time leaderboards.</p>
           <div class="chapter-tags">
             <span>Top Artists</span><span>Top Tracks</span><span>SQLite WAL</span>
           </div>
-          <img class="mobile-shot" src="screenshots/stats.png" alt="Stats">
+          <img class="mobile-shot" src="screenshots/stats.jpg?v=2" alt="Stats">
         </article>
 
-        <article class="chapter" data-src="screenshots/settings-pwa.png" data-label="05 · Sound & Offline PWA">
+        <article class="chapter" data-src="screenshots/settings-pwa.jpg?v=2" data-label="05 · Sound & Offline PWA">
           <div class="chapter-num">05 · Sound &amp; Offline PWA</div>
           <h2>6-band EQ &amp; airplane mode</h2>
           <p class="chapter-desc">Spline Web Audio equalizer, Catppuccin palettes, 6 typography options, and standalone PWA install with IndexedDB offline caching.</p>
           <div class="chapter-tags">
             <span>Web Audio EQ</span><span>IndexedDB</span><span>6 Fonts</span>
           </div>
-          <img class="mobile-shot" src="screenshots/settings-pwa.png" alt="Settings &amp; PWA">
+          <img class="mobile-shot" src="screenshots/settings-pwa.jpg?v=2" alt="Settings &amp; PWA">
         </article>
 
-        <article class="chapter" data-src="screenshots/monitor.png" data-label="06 · Server Monitor">
-          <div class="chapter-num">06 · Server Monitor</div>
-          <h2>Live telemetry in Telegram</h2>
-          <p class="chapter-desc">Inspect CPU, RAM, Swap, Go LRU cache hit-rate, and Elixir rooms via /server — with proactive alerts and daily WAL backups.</p>
+        <article class="chapter" data-src="screenshots/discover.jpg?v=2" data-label="06 · Discover Music">
+          <div class="chapter-num">06 · Discover Music</div>
+          <h2>In-app search &amp; vibe picks</h2>
+          <p class="chapter-desc">Search tracks, artists, or paste Spotify / YouTube / SoundCloud links — plus local graph-based recommendations across For you, Chill, Energy, and Fresh vibes.</p>
           <div class="chapter-tags">
-            <span>/server</span><span>WAL Backups</span><span>Alerts</span>
+            <span>In-App Search</span><span>Vibe Picks</span><span>Spotify Import</span>
           </div>
-          <img class="mobile-shot" src="screenshots/monitor.png" alt="Monitor">
+          <img class="mobile-shot" src="screenshots/discover.jpg?v=2" alt="Discover Music">
         </article>
       </div>
     </main>
@@ -552,7 +552,7 @@
 
       let currentIdx = 0;
       let showingA = true;
-      let currentShownSrc = 'screenshots/playlist.png';
+      let currentShownSrc = 'screenshots/playlist.jpg?v=2';
       let isProgrammaticScroll = false;
       let snapTimer = null;
       const dots = [];

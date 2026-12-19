@@ -4,11 +4,11 @@ Self-hosted Telegram music bot, Mini App, and offline PWA. Runs in ~70 MB RAM ac
 
 | Library & Mini-Player | Fullscreen Player | Jam Room |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/playlist.png" alt="Library" width="240"> | <img src="docs/screenshots/fullscreen.png" alt="Fullscreen player" width="240"> | <img src="docs/screenshots/jam-room.png" alt="Jam room" width="240"> |
+| <img src="docs/screenshots/playlist.jpg" alt="Library" width="240"> | <img src="docs/screenshots/fullscreen.jpg" alt="Fullscreen player" width="240"> | <img src="docs/screenshots/jam-room.jpg" alt="Jam room" width="240"> |
 
-| Listening Stats | Settings & Offline | Server Monitor |
+| Listening Stats | Settings & Sound | Discover Music |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/stats.png" alt="Stats" width="240"> | <img src="docs/screenshots/settings-pwa.png" alt="Settings" width="240"> | <img src="docs/screenshots/monitor.png" alt="Server monitor" width="240"> |
+| <img src="docs/screenshots/stats.jpg" alt="Stats" width="240"> | <img src="docs/screenshots/settings-pwa.jpg" alt="Settings" width="240"> | <img src="docs/screenshots/discover.jpg" alt="Discover Music" width="240"> |
 
 ## What it does
 
@@ -22,7 +22,7 @@ Self-hosted Telegram music bot, Mini App, and offline PWA. Runs in ~70 MB RAM ac
 - Minimalist **Sound Graph** welcome screen built from listening stats — tap any node to start playing immediately, or swipe up to enter the library.
 - Fullscreen and mini player with 64-bar waveform seeking, 6-band Web Audio EQ, EBU R128 loudness normalization, playback speed, sleep timer, and smooth fades.
 - **Discover & Local Recommender:** in-app search, Spotify playlist/album import with live progress, and an autonomous graph-based recommender (no external LLM APIs) combining 2-hop Deezer related-artist graphs, YouTube Music track radio, BPM/recency scoring, and seen-track rotation (`For you · Chill · Energy · Fresh`).
-- **Clickable Artists:** tap any artist in the track list, fullscreen player, or stats to browse and download their Top 10 tracks.
+- **Clickable Artists:** tap any artist in the track list, fullscreen player, or stats to browse and download up to 50 tracks from YouTube Music.
 - Custom playlists, drag-and-drop ordering, pinch-to-zoom `List ↔ 2×2 Grid` view, background cover preloading, themes/palettes, cover-driven ambient backgrounds, and Wrapped-style listening stats (7d / 30d / all time).
 - Installable via `/app` as a standalone PWA with IndexedDB offline storage for tracks, covers, and library snapshots.
 
