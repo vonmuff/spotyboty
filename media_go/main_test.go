@@ -2,8 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/binary"
+	"fmt"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -110,5 +115,53 @@ func TestParseIntegratedLUFS(t *testing.T) {
 	}
 	if parseIntegratedLUFS("no loudness here") != nil {
 		t.Fatal("expected nil for unmatched stderr")
+	}
+}
+
+func TestResolveFileIDAfterRowidReuse(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "tracks_cache.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	_, err = db.Exec(`CREATE TABLE playlist (user_id INTEGER, file_id TEXT, title TEXT, performer TEXT, UNIQUE(user_id, file_id))`)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO playlist (user_id, file_id, title, performer) VALUES (1, 'fid_old', 'Old', 'Artist')`); err != nil {
+		t.Fatalf("insert old: %v", err)
+	}
+
+	srv, err := NewMediaServer("123456:TEST", dir, "http://127.0.0.1:8080", 64)
+	if err != nil {
+		t.Fatalf("NewMediaServer: %v", err)
+	}
+	defer srv.db.Close()
+
+	exp := nowUnix() + 3600
+	sig := SignMediaToken(srv.signKey, "1", exp)
+	reqURL := fmt.Sprintf("/api/stream?id=1&exp=%d&sig=%s", exp, sig)
+
+	req1 := httptest.NewRequest("GET", reqURL, nil)
+	fid1, ok := srv.resolveFileID(context.Background(), req1)
+	if !ok || fid1 != "fid_old" {
+		t.Fatalf("expected fid_old, got %q (ok=%v)", fid1, ok)
+	}
+
+	// Simulate deleting the last track and inserting a new one (SQLite reuses rowid=1)
+	if _, err := db.Exec(`DELETE FROM playlist WHERE user_id = 1 AND file_id = 'fid_old'`); err != nil {
+		t.Fatalf("delete old: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO playlist (user_id, file_id, title, performer) VALUES (1, 'fid_new', 'New', 'Artist')`); err != nil {
+		t.Fatalf("insert new: %v", err)
+	}
+
+	req2 := httptest.NewRequest("GET", reqURL, nil)
+	fid2, ok := srv.resolveFileID(context.Background(), req2)
+	if !ok || fid2 != "fid_new" {
+		t.Fatalf("expected fid_new after rowid reuse, got %q (ok=%v)", fid2, ok)
 	}
 }

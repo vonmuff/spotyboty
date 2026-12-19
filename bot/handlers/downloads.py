@@ -414,6 +414,8 @@ async def process_and_send_download(
                             continue
 
                         per_track_timeout = min(DOWNLOAD_TIMEOUT, max(10, int(deadline - time.monotonic())))
+                        track_temp_dir = os.path.join(temp_dir, f"t_{idx}")
+                        os.makedirs(track_temp_dir, exist_ok=True)
                         f_path = None
                         try:
                             f_path = await asyncio.wait_for(
@@ -421,7 +423,7 @@ async def process_and_send_download(
                                     download_track_fast_sync,
                                     t_title,
                                     t_perf,
-                                    temp_dir,
+                                    track_temp_dir,
                                     tr.get("duration_sec") or None,
                                     cookies_path,
                                     None,
@@ -441,7 +443,7 @@ async def process_and_send_download(
                                         asyncio.to_thread(
                                             download_ytsearch_fallback_sync,
                                             f"{t_perf} - {t_title}",
-                                            temp_dir,
+                                            track_temp_dir,
                                             t_title,
                                             t_perf,
                                             cookies_path,

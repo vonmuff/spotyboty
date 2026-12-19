@@ -42,8 +42,6 @@ FILE_PATH_CACHE_TTL = 1800  # 30 минут
 FILE_PATH_CACHE_MAX_SIZE = 1000
 _file_path_cache: dict[str, tuple[str, float]] = {}
 
-ROWID_CACHE_MAX_SIZE = 2000
-_rowid_to_file_id_cache: dict[int, str] = {}
 _checked_covers: set[str] = set()
 _bot_username_cache: Optional[str] = None
 _playlist_event_queues: dict[int, set[asyncio.Queue]] = {}
@@ -106,11 +104,6 @@ def _get_http_session() -> ClientSession:
         http_session = ClientSession(connector=connector)
     return http_session
 
-
-def _cache_rowid_file_id(rowid: int, file_id: str) -> None:
-    if len(_rowid_to_file_id_cache) >= ROWID_CACHE_MAX_SIZE and rowid not in _rowid_to_file_id_cache:
-        _rowid_to_file_id_cache.pop(next(iter(_rowid_to_file_id_cache)))
-    _rowid_to_file_id_cache[rowid] = file_id
 
 MAX_USER_PLAYLISTS = 15
 MAX_PLAYLIST_NAME_LEN = 32
@@ -219,8 +212,16 @@ def verify_media_token(item_id: Optional[str], exp_str: Optional[str], sig: Opti
     return hmac.compare_digest(sig, expected_sig)
 
 
+def build_signed_media_query(row_id: int, file_id: str) -> str:
+    """Формирует подписанный query string с fingerprint file_id (v) для защиты браузерного кэша при переиспользовании rowid."""
+    item_id = str(row_id)
+    exp, sig = sign_media_token(item_id)
+    version = hashlib.md5(file_id.encode("utf-8")).hexdigest()[:8]
+    return urlencode({"id": item_id, "v": version, "exp": exp, "sig": sig})
+
+
 async def _resolve_file_id_from_request(request: web.Request) -> Optional[str]:
-    """Проверяет подписанный непрозрачный id и возвращает file_id (с in-memory кэшем)."""
+    """Проверяет подписанный непрозрачный id и возвращает актуальный file_id из SQLite."""
     item_id = request.query.get("id")
     if not verify_media_token(item_id, request.query.get("exp"), request.query.get("sig")):
         return None
@@ -228,16 +229,10 @@ async def _resolve_file_id_from_request(request: web.Request) -> Optional[str]:
         rowid = int(item_id)
     except ValueError:
         return None
-    cached_fid = _rowid_to_file_id_cache.get(rowid)
-    if cached_fid is not None:
-        return cached_fid
     async with aiosqlite.connect(DB_PATH) as conn:
         async with conn.execute("SELECT file_id FROM playlist WHERE rowid = ?", (rowid,)) as cur:
             row = await cur.fetchone()
-            if row:
-                _cache_rowid_file_id(rowid, row[0])
-                return row[0]
-            return None
+            return row[0] if row else None
 
 
 def get_cover_cache_path(file_id: str) -> str:
@@ -497,10 +492,7 @@ async def get_playlist(request):
         if not performer:
             performer = "Spotify"
 
-        _cache_rowid_file_id(row_id, file_id)
-        item_id = str(row_id)
-        exp, sig = sign_media_token(item_id)
-        signed_query = urlencode({"id": item_id, "exp": exp, "sig": sig})
+        signed_query = build_signed_media_query(row_id, file_id)
 
         tracks.append({
             "share_id": row_id,
@@ -557,10 +549,7 @@ async def get_shared_track(request):
         ) as cur:
             in_playlist = bool(await cur.fetchone())
 
-    _cache_rowid_file_id(found_rowid, file_id)
-    item_id = str(found_rowid)
-    exp, sig = sign_media_token(item_id)
-    signed_query = urlencode({"id": item_id, "exp": exp, "sig": sig})
+    signed_query = build_signed_media_query(found_rowid, file_id)
 
     clean_title = title or "Untitled"
     clean_performer = performer or "Spotify"
@@ -906,13 +895,6 @@ async def delete_track(request):
         return web.json_response({'error': 'No file_id'}, status=400)
 
     async with aiosqlite.connect(DB_PATH) as conn:
-        async with conn.execute(
-            "SELECT rowid FROM playlist WHERE user_id = ? AND file_id = ?",
-            (user_id, file_id),
-        ) as cur:
-            row = await cur.fetchone()
-            if row:
-                _rowid_to_file_id_cache.pop(row[0], None)
         await conn.execute("DELETE FROM playlist WHERE user_id = ? AND file_id = ?", (user_id, file_id))
         await conn.execute(
             """
@@ -1493,10 +1475,7 @@ async def get_user_stats(request):
     for fid, title, performer, plays, secs, row_id in track_rows:
         cover_url = None
         if row_id is not None:
-            _cache_rowid_file_id(row_id, fid)
-            item_id = str(row_id)
-            exp, sig = sign_media_token(item_id)
-            cover_url = f"/api/cover?{urlencode({'id': item_id, 'exp': exp, 'sig': sig})}"
+            cover_url = f"/api/cover?{build_signed_media_query(row_id, fid)}"
         top_tracks.append({
             "file_id": fid,
             "title": title or "Untitled",

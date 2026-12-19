@@ -38,9 +38,6 @@ type MediaServer struct {
 	httpClient    *http.Client
 	pythonProxy   *httputil.ReverseProxy
 
-	rowidMu       sync.RWMutex
-	rowidCache    map[int64]string
-
 	tgPathMu       sync.RWMutex
 	tgPathCache    map[string]tgFilePathEntry
 	tgPathFlight   singleflight.Group
@@ -104,7 +101,6 @@ func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) 
 		audioCache:   audioCache,
 		httpClient:   &http.Client{Transport: transport, Timeout: 60 * time.Second},
 		pythonProxy:  proxy,
-		rowidCache:   make(map[int64]string, 512),
 		tgPathCache:  make(map[string]tgFilePathEntry, 256),
 		waveformSem:  make(chan struct{}, 1),
 		thumbSem:     make(chan struct{}, 2),
@@ -122,26 +118,11 @@ func (s *MediaServer) resolveFileID(ctx context.Context, r *http.Request) (strin
 		return "", false
 	}
 
-	s.rowidMu.RLock()
-	fid, ok := s.rowidCache[rowid]
-	s.rowidMu.RUnlock()
-	if ok {
-		return fid, true
-	}
-
 	var dbFileID string
 	err = s.db.QueryRowContext(ctx, "SELECT file_id FROM playlist WHERE rowid = ?", rowid).Scan(&dbFileID)
 	if err != nil || dbFileID == "" {
 		return "", false
 	}
-
-	s.rowidMu.Lock()
-	if len(s.rowidCache) >= 4000 {
-		// Simple bounded reset
-		clear(s.rowidCache)
-	}
-	s.rowidCache[rowid] = dbFileID
-	s.rowidMu.Unlock()
 	return dbFileID, true
 }
 
