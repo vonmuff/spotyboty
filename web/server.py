@@ -457,15 +457,16 @@ async def get_playlist(request):
         async with conn.execute("""
             SELECT p.rowid,
                    p.file_id,
-                   COALESCE(p.title, t.title),
-                   COALESCE(p.performer, t.performer),
-                   t.url,
+                   COALESCE(p.title, MAX(t.title)),
+                   COALESCE(p.performer, MAX(t.performer)),
+                   MAX(t.url),
                    m.loudness_lufs,
                    COALESCE(p.in_all, 1)
             FROM playlist p
             LEFT JOIN tracks t ON p.file_id = t.file_id
             LEFT JOIN track_audio_meta m ON p.file_id = m.file_id
             WHERE p.user_id = ?
+            GROUP BY p.rowid
             ORDER BY p.rowid DESC
         """, (user_id,)) as cursor:
             rows = await cursor.fetchall()

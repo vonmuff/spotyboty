@@ -1,7 +1,13 @@
+import json
+import os
+import tempfile
 import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiosqlite
+
+import bot.database as db_mod
 import web.server as server_mod
 from web.server import (
     sign_media_token,
@@ -65,6 +71,45 @@ class StreamErrorSecurityTests(unittest.IsolatedAsyncioTestCase):
         joined_logs = "\n".join(logs.output)
         self.assertNotIn("SECRET_TEST_TOKEN", joined_logs)
         self.assertIn("<REDACTED>", joined_logs)
+
+    async def test_get_playlist_deduplicates_multiple_track_urls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "test.db")
+            old_db_db = db_mod.DB_PATH
+            old_srv_db = server_mod.DB_PATH
+            db_mod.DB_PATH = db_path
+            server_mod.DB_PATH = db_path
+            try:
+                await db_mod.init_db()
+                async with aiosqlite.connect(db_path) as conn:
+                    await conn.execute(
+                        "INSERT INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
+                        ("https://open.spotify.com/track/abc", "fid_dup", "Song A", "Artist A"),
+                    )
+                    await conn.execute(
+                        "INSERT INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
+                        ("artist a - song a", "fid_dup", "Song A", "Artist A"),
+                    )
+                    await conn.execute(
+                        "INSERT INTO playlist (user_id, file_id, title, performer, in_all) VALUES (?, ?, ?, ?, 1)",
+                        (777, "fid_dup", "Song A", "Artist A"),
+                    )
+                    await conn.commit()
+
+                fake_req = MagicMock()
+                with (
+                    patch.object(server_mod, "_get_authenticated_user", return_value=(777, "u", "User")),
+                    patch("services.alerts.notify_user_activity"),
+                ):
+                    resp = await server_mod.get_playlist(fake_req)
+
+                self.assertEqual(resp.status, 200)
+                payload = json.loads(resp.text)
+                self.assertEqual(len(payload["tracks"]), 1)
+                self.assertEqual(payload["tracks"][0]["file_id"], "fid_dup")
+            finally:
+                db_mod.DB_PATH = old_db_db
+                server_mod.DB_PATH = old_srv_db
 
 
 if __name__ == "__main__":
