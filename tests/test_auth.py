@@ -1,6 +1,8 @@
 import time
 import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import web.server as server_mod
 from web.server import (
     sign_media_token,
     sign_pwa_token,
@@ -34,6 +36,35 @@ class AuthAndTokenTests(unittest.TestCase):
         self.assertFalse(verify_media_token("42", str(int(time.time()) - 5), sig))
         self.assertFalse(verify_media_token("", str(exp), sig))
         self.assertFalse(verify_media_token("42", "not-an-int", sig))
+
+
+class StreamErrorSecurityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_audio_does_not_leak_bot_token(self):
+        fake_bot = MagicMock()
+        fake_bot.token = "123456:SECRET_TEST_TOKEN"
+
+        class _FailingSession:
+            def get(self, url, headers=None):
+                raise RuntimeError(f"Connection failed for {url}")
+
+        fake_req = MagicMock()
+        fake_req.headers = {}
+
+        with (
+            patch.object(server_mod, "bot_instance", fake_bot),
+            patch.object(server_mod, "_resolve_file_id_from_request", new=AsyncMock(return_value="fid_1")),
+            patch.object(server_mod, "get_cached_file_path", new=AsyncMock(return_value="music/a.mp3")),
+            patch.object(server_mod, "_get_http_session", return_value=_FailingSession()),
+            self.assertLogs(server_mod.logger, level="WARNING") as logs,
+        ):
+            resp = await server_mod.stream_audio(fake_req)
+
+        self.assertEqual(resp.status, 500)
+        self.assertEqual(resp.text, "Stream error")
+        self.assertNotIn("SECRET_TEST_TOKEN", resp.text)
+        joined_logs = "\n".join(logs.output)
+        self.assertNotIn("SECRET_TEST_TOKEN", joined_logs)
+        self.assertIn("<REDACTED>", joined_logs)
 
 
 if __name__ == "__main__":

@@ -1262,12 +1262,21 @@ async def remove_track_from_user_playlist(request):
     return web.json_response({'status': 'deleted'})
 
 
+def _redact_bot_token(text: str) -> str:
+    """Скрывает BOT_TOKEN из текста ошибок перед логированием."""
+    token = getattr(bot_instance, "token", None)
+    if token and token in text:
+        return text.replace(token, "<REDACTED>")
+    return text
+
+
 @routes.get('/api/stream')
 async def stream_audio(request):
     """Проксирует аудиопоток с поддержкой Range-запросов и кэшированием Telegram file_path"""
     file_id = await _resolve_file_id_from_request(request)
     if not file_id:
         return web.Response(status=403, text="Forbidden")
+    response = None
     try:
         headers = {}
         if 'Range' in request.headers:
@@ -1317,9 +1326,13 @@ async def stream_audio(request):
                 return response
 
         return web.Response(status=404, text="File not found")
+    except (ConnectionResetError, asyncio.CancelledError):
+        return response if (response is not None and response.prepared) else web.Response(status=499)
     except Exception as e:
-        logger.warning("Ошибка стриминга %s: %s", file_id, e)
-        return web.Response(status=500, text=str(e))
+        logger.warning("Ошибка стриминга %s: %s", file_id, _redact_bot_token(str(e)))
+        if response is not None and response.prepared:
+            return response
+        return web.Response(status=500, text="Stream error")
 
 
 @routes.post('/api/send_track')
@@ -1344,7 +1357,8 @@ async def send_track(request):
         await bot_instance.send_audio(chat_id=user_id, audio=file_id)
         return web.json_response({'status': 'sent'})
     except Exception as e:
-        return web.json_response({'error': str(e)}, status=500)
+        logger.warning("Ошибка отправки трека %s пользователю %s: %s", file_id, user_id, _redact_bot_token(str(e)))
+        return web.json_response({'error': 'Failed to send track'}, status=500)
 
 
 @routes.post('/api/stats/play')
