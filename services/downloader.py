@@ -663,18 +663,79 @@ def download_ytsearch_fallback_sync(
     return None
 
 
+from urllib.parse import urljoin, urlparse
+
+MAX_COVER_BYTES = 2 * 1024 * 1024
+_ALLOWED_COVER_DOMAINS = (
+    "scdn.co",
+    "spotifycdn.com",
+    "dzcdn.net",
+    "ytimg.com",
+    "ggpht.com",
+    "googleusercontent.com",
+    "sndcdn.com",
+    "mzstatic.com",
+)
+
+
+def is_allowed_cover_url(cover_url: Optional[str]) -> bool:
+    """Проверяет, что URL обложки ведёт строго по HTTPS на разрешённый медиа-CDN (защита от SSRF)."""
+    if not cover_url or not isinstance(cover_url, str):
+        return False
+    raw = cover_url.strip()
+    if not raw or len(raw) > 2048:
+        return False
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https":
+        return False
+    if parsed.username or parsed.password:
+        return False
+    if parsed.port not in (None, 443):
+        return False
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    return any(host == dom or host.endswith("." + dom) for dom in _ALLOWED_COVER_DOMAINS)
+
+
 async def download_cover_bytes(cover_url: Optional[str]) -> Optional[bytes]:
-    """Асинхронно скачивает обложку трека из Spotify CDN (параллельно со скачиванием аудио)."""
-    if not cover_url:
+    """Асинхронно скачивает обложку трека с разрешённого CDN с потоковым лимитом 2 MB."""
+    if not is_allowed_cover_url(cover_url):
+        if cover_url:
+            logger.warning("Blocked disallowed cover URL: %s", str(cover_url)[:120])
         return None
     try:
         timeout = aiohttp.ClientTimeout(total=6)
+        current_url = cover_url.strip()
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(cover_url) as resp:
-                if resp.status == 200:
-                    data = await resp.read()
-                    if data and len(data) <= 2 * 1024 * 1024:
-                        return data
+            for _ in range(3):
+                async with session.get(current_url, allow_redirects=False) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        loc = resp.headers.get("Location")
+                        if not loc:
+                            return None
+                        next_url = urljoin(current_url, loc)
+                        if not is_allowed_cover_url(next_url):
+                            logger.warning("Blocked cover redirect to disallowed URL: %s", next_url[:120])
+                            return None
+                        current_url = next_url
+                        continue
+                    if resp.status != 200:
+                        return None
+                    content_length = resp.headers.get("Content-Length")
+                    if content_length and content_length.isdigit() and int(content_length) > MAX_COVER_BYTES:
+                        logger.warning("Cover rejected: Content-Length=%s exceeds limit", content_length)
+                        return None
+                    buf = bytearray()
+                    async for chunk in resp.content.iter_chunked(64 * 1024):
+                        buf.extend(chunk)
+                        if len(buf) > MAX_COVER_BYTES:
+                            logger.warning("Cover rejected: streamed size exceeded %d bytes", MAX_COVER_BYTES)
+                            return None
+                    return bytes(buf) if buf else None
     except Exception as e:
         logger.debug("Cover download failed (%s): %s", cover_url, e)
     return None

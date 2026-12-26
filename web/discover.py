@@ -32,6 +32,7 @@ from services.downloader import (
     download_track_fast_sync,
     get_ytmusic_client,
     inspect_direct_url_sync,
+    is_allowed_cover_url,
     measure_loudness_lufs_sync,
     save_cover_to_cache,
 )
@@ -40,6 +41,7 @@ from services.spotify import (
     inspect_spotify_collection_tracks_sync,
     inspect_spotify_metadata_sync,
     normalize_query,
+    parse_deezer_track_url,
     parse_external_media_url,
     parse_spotify_url,
     search_deezer_sync,
@@ -61,6 +63,115 @@ _DISCOVER_SEARCH_CACHE: dict[str, tuple[float, list[dict]]] = {}
 _DISCOVER_SEARCH_CACHE_TTL = 300.0
 _DISCOVER_SEARCH_CACHE_MAX = 200
 DISCOVER_SEARCH_LIMIT = 25
+
+# Серверный кэш доверенных метаданных треков (30 минут, до 2000 записей)
+# Защищает общую таблицу tracks от подмены метаданных (cache poisoning) со стороны клиента.
+_VERIFIED_TRACK_META: dict[str, tuple[float, dict]] = {}
+_VERIFIED_TRACK_META_TTL = 1800.0
+_VERIFIED_TRACK_META_MAX = 2000
+
+
+def _validate_and_normalize_track_url(raw_url: str) -> Optional[tuple[str, str]]:
+    """
+    Валидирует и нормализует URL трека для скачивания/импорта (защита от SSRF).
+    Возвращает (canonical_source, canonical_url) или None для неподдерживаемых ссылок.
+    """
+    if not raw_url or not isinstance(raw_url, str):
+        return None
+    cleaned = raw_url.strip()
+    if not cleaned or len(cleaned) > 1024:
+        return None
+
+    sp = parse_spotify_url(cleaned)
+    if sp and sp[0] == "track":
+        return "spotify", f"https://open.spotify.com/track/{sp[1]}"
+
+    dz_id = parse_deezer_track_url(cleaned)
+    if dz_id:
+        return "deezer", f"https://www.deezer.com/track/{dz_id}"
+
+    ext = parse_external_media_url(cleaned)
+    if ext:
+        return ext[0], ext[1]
+
+    return None
+
+
+def _sanitize_cover_url(raw_url: Optional[str]) -> Optional[str]:
+    if not raw_url or not isinstance(raw_url, str):
+        return None
+    cleaned = raw_url.strip()
+    return cleaned if is_allowed_cover_url(cleaned) else None
+
+
+def _safe_int(val, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_playlist_id(raw_pl_id) -> Optional[int]:
+    if isinstance(raw_pl_id, bool) or raw_pl_id is None:
+        return None
+    if isinstance(raw_pl_id, int):
+        return raw_pl_id if raw_pl_id > 0 else None
+    if isinstance(raw_pl_id, str) and raw_pl_id.isdigit():
+        val = int(raw_pl_id)
+        return val if val > 0 else None
+    return None
+
+
+def _remember_verified_tracks(items: list[dict]) -> None:
+    """Сохраняет серверные метаданные треков, отданных пользователю через search/recommend/artist_top."""
+    now = time.monotonic()
+    exp = now + _VERIFIED_TRACK_META_TTL
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        parsed = _validate_and_normalize_track_url(str(item.get("url") or ""))
+        if not parsed:
+            continue
+        source, canonical_url = parsed
+        title = str(item.get("title") or "").strip()[:160]
+        if not title:
+            continue
+        performer = str(item.get("performer") or "").strip()[:160]
+        if len(_VERIFIED_TRACK_META) >= _VERIFIED_TRACK_META_MAX:
+            # Удаляем просроченные; если всё ещё переполнено — очищаем старейшую четверть
+            expired_keys = [k for k, (ts, _) in _VERIFIED_TRACK_META.items() if ts <= now]
+            for k in expired_keys:
+                _VERIFIED_TRACK_META.pop(k, None)
+            if len(_VERIFIED_TRACK_META) >= _VERIFIED_TRACK_META_MAX:
+                for k in list(_VERIFIED_TRACK_META.keys())[: _VERIFIED_TRACK_META_MAX // 4]:
+                    _VERIFIED_TRACK_META.pop(k, None)
+        _VERIFIED_TRACK_META[canonical_url] = (
+            exp,
+            {
+                "url": canonical_url,
+                "source": source,
+                "title": title,
+                "performer": performer or ("YouTube Music" if source == "youtube" else "Spotify"),
+                "duration_sec": _safe_int(item.get("duration_sec"), 0),
+                "cover_url": _sanitize_cover_url(item.get("cover_url")),
+                "thumb_url": _sanitize_cover_url(item.get("thumb_url") or item.get("cover_url")),
+                "isrc": (str(item.get("isrc")).strip() or None) if item.get("isrc") else None,
+                "album": (str(item.get("album")).strip() or None) if item.get("album") else None,
+            },
+        )
+
+
+def _get_verified_track_meta(canonical_url: str) -> Optional[dict]:
+    entry = _VERIFIED_TRACK_META.get(canonical_url)
+    if not entry:
+        return None
+    exp, meta = entry
+    if exp <= time.monotonic():
+        _VERIFIED_TRACK_META.pop(canonical_url, None)
+        return None
+    return dict(meta)
 
 
 def _format_duration(sec: int) -> str:
@@ -132,6 +243,7 @@ async def _run_discover_download_job(
     isrc: Optional[str],
     album: Optional[str],
     playlist_id: Optional[int],
+    trusted_for_cache: bool = False,
 ) -> None:
     from web.server import bot_instance, notify_user_event, notify_user_playlist_updated
 
@@ -148,6 +260,34 @@ async def _run_discover_download_job(
     try:
         emit_progress("queued", "⏳ Queued...")
         async with DOWNLOAD_SEMAPHORE:
+            # Повторная проверка кэша под семафором (защита от двойного скачивания)
+            async with aiosqlite.connect(DB_PATH) as conn:
+                cached_fid = await find_cached_track(conn, url, f"{performer} - {title}", exact_only=True)
+                if cached_fid:
+                    await _add_track_to_user_library(
+                        conn, user_id, cached_fid, title, performer, playlist_id=playlist_id
+                    )
+                    await conn.commit()
+                    _set_job_state(
+                        job_id,
+                        status="done",
+                        stage="done",
+                        text="Done",
+                        file_id=cached_fid,
+                        title=title,
+                        performer=performer,
+                    )
+                    notify_user_event(user_id, "download_done", {
+                        "job_id": job_id,
+                        "url": url,
+                        "file_id": cached_fid,
+                        "title": title,
+                        "performer": performer,
+                    })
+                    notify_user_playlist_updated(user_id, action="added", file_id=cached_fid)
+                    return
+
+            cookies_path = get_cookies_path()
             with tempfile.TemporaryDirectory() as temp_dir:
                 def _stage_cb(stage_text: str):
                     st = "downloading" if ("Скачиваю" in stage_text or "Downloading" in stage_text) else "searching"
@@ -155,17 +295,37 @@ async def _run_discover_download_job(
                     loop.call_soon_threadsafe(emit_progress, st, label)
 
                 emit_progress("searching", "🔎 Searching...")
-                if source in ("spotify", "deezer") and (not cover_url or not isrc):
+                if source in ("spotify", "deezer") and (not trusted_for_cache or not cover_url or not isrc):
                     try:
                         sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
                         if sp_meta and sp_meta.get("type") == "track":
-                            cover_url = sp_meta.get("cover_url") or cover_url
-                            thumb_url = sp_meta.get("thumb_url") or thumb_url or cover_url
+                            if not trusted_for_cache:
+                                title = str(sp_meta.get("title") or title).strip()[:160]
+                                performer = str(sp_meta.get("performer") or performer).strip()[:160]
+                                duration_sec = _safe_int(sp_meta.get("duration_sec"), duration_sec)
+                                trusted_for_cache = True
+                            cover_url = _sanitize_cover_url(sp_meta.get("cover_url")) or cover_url
+                            thumb_url = _sanitize_cover_url(sp_meta.get("thumb_url")) or thumb_url or cover_url
                             isrc = sp_meta.get("isrc") or isrc
                             album = sp_meta.get("album") or album
                     except Exception:
                         pass
-                cookies_path = get_cookies_path()
+                elif source in ("youtube", "soundcloud") and not trusted_for_cache:
+                    try:
+                        ext_meta = await asyncio.to_thread(inspect_direct_url_sync, url, cookies_path)
+                        if ext_meta and not ext_meta.get("is_live"):
+                            title = str(ext_meta.get("title") or title).strip()[:160]
+                            performer = str(ext_meta.get("performer") or performer).strip()[:160]
+                            duration_sec = _safe_int(ext_meta.get("duration_sec"), duration_sec)
+                            cover_url = _sanitize_cover_url(ext_meta.get("cover_url")) or cover_url
+                            thumb_url = cover_url or thumb_url
+                            trusted_for_cache = True
+                    except Exception:
+                        pass
+
+                if find_blacklisted_artist(performer):
+                    raise RuntimeError("Artist is blacklisted")
+
                 if source in ("youtube", "soundcloud"):
                     dl_coro = asyncio.to_thread(
                         download_direct_url_sync,
@@ -214,16 +374,21 @@ async def _run_discover_download_job(
                 upload_chat_id = STORAGE_CHAT_ID or user_id
                 should_delete_msg = STORAGE_CHAT_ID is None
 
-                sent_msg = await bot_instance.send_audio(
-                    chat_id=upload_chat_id,
-                    audio=FSInputFile(audio_path),
-                    title=title,
-                    performer=performer,
-                    duration=duration_sec or None,
-                    thumbnail=thumbnail,
-                    disable_notification=True,
-                )
-                lufs = await lufs_task
+                try:
+                    sent_msg = await bot_instance.send_audio(
+                        chat_id=upload_chat_id,
+                        audio=FSInputFile(audio_path),
+                        title=title,
+                        performer=performer,
+                        duration=duration_sec or None,
+                        thumbnail=thumbnail,
+                        disable_notification=True,
+                    )
+                    lufs = await lufs_task
+                except Exception:
+                    lufs_task.cancel()
+                    await asyncio.gather(lufs_task, return_exceptions=True)
+                    raise
 
                 if should_delete_msg:
                     try:
@@ -239,10 +404,11 @@ async def _run_discover_download_job(
                     save_cover_to_cache(file_id, cover_bytes or thumb_bytes)
 
                 async with aiosqlite.connect(DB_PATH) as conn:
-                    await conn.execute(
-                        "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
-                        (url, file_id, saved_title, saved_perf),
-                    )
+                    if trusted_for_cache:
+                        await conn.execute(
+                            "INSERT OR IGNORE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
+                            (url, file_id, saved_title, saved_perf),
+                        )
                     if lufs is not None:
                         await conn.execute(
                             "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
@@ -495,6 +661,8 @@ async def discover_search(request: web.Request):
                 "active_job_id": active_job_id,
             })
 
+    _remember_verified_tracks(results)
+
     if collection_meta is not None:
         if not results:
             return web.json_response({
@@ -579,6 +747,8 @@ async def discover_recommend(request: web.Request):
                 "active_job_id": active_job_id,
             })
 
+    _remember_verified_tracks(results)
+
     return web.json_response({
         "vibe": vibe,
         "cached": bool(rec_data.get("cached")),
@@ -637,6 +807,8 @@ async def discover_artist_top(request: web.Request):
                 "active_job_id": active_job_id,
             })
 
+    _remember_verified_tracks(results)
+
     return web.json_response({
         "artist": data.get("artist"),
         "results": results,
@@ -655,18 +827,36 @@ async def discover_download(request: web.Request):
         body = await request.json()
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"error": "Invalid JSON body"}, status=400)
 
-    url = str(body.get("url") or "").strip()
-    title = str(body.get("title") or "").strip()[:160]
-    performer = str(body.get("performer") or "").strip()[:160]
-    source = str(body.get("source") or "spotify").strip().lower()
-    duration_sec = int(body.get("duration_sec") or 0)
-    cover_url = str(body.get("cover_url") or "").strip() or None
-    thumb_url = str(body.get("thumb_url") or "").strip() or None
-    isrc = str(body.get("isrc") or "").strip() or None
-    album = str(body.get("album") or "").strip() or None
-    raw_pl_id = body.get("playlist_id")
-    playlist_id = int(raw_pl_id) if isinstance(raw_pl_id, int) or (isinstance(raw_pl_id, str) and raw_pl_id.isdigit()) else None
+    raw_url = str(body.get("url") or "").strip()
+    validated = _validate_and_normalize_track_url(raw_url)
+    if not validated:
+        return web.json_response({"error": "Unsupported or invalid track URL"}, status=400)
+
+    source, url = validated
+    verified = _get_verified_track_meta(url)
+    if verified:
+        title = verified["title"]
+        performer = verified["performer"]
+        duration_sec = verified["duration_sec"]
+        cover_url = verified["cover_url"]
+        thumb_url = verified["thumb_url"]
+        isrc = verified["isrc"]
+        album = verified["album"]
+        trusted_for_cache = True
+    else:
+        title = str(body.get("title") or "").strip()[:160]
+        performer = str(body.get("performer") or "").strip()[:160]
+        duration_sec = _safe_int(body.get("duration_sec"), 0)
+        cover_url = _sanitize_cover_url(body.get("cover_url"))
+        thumb_url = _sanitize_cover_url(body.get("thumb_url")) or cover_url
+        isrc = str(body.get("isrc") or "").strip()[:32] or None
+        album = str(body.get("album") or "").strip()[:160] or None
+        trusted_for_cache = False
+
+    playlist_id = _safe_playlist_id(body.get("playlist_id"))
 
     if not url or not title:
         return web.json_response({"error": "Missing track url or title"}, status=400)
@@ -719,6 +909,7 @@ async def discover_download(request: web.Request):
             isrc=isrc,
             album=album,
             playlist_id=playlist_id,
+            trusted_for_cache=trusted_for_cache,
         )
     )
     return web.json_response({"status": "queued", "job_id": job_id}, status=202)
@@ -764,14 +955,37 @@ async def _run_collection_import_job(
     cookies_path = get_cookies_path()
 
     for item in tracks:
-        url = str(item.get("url") or "").strip()
-        title = str(item.get("title") or "").strip()[:160]
-        performer = str(item.get("performer") or "Spotify").strip()[:160]
-        duration_sec = int(item.get("duration_sec") or 0)
-        cover_url = str(item.get("cover_url") or "").strip() or None
-        thumb_url = str(item.get("thumb_url") or "").strip() or None
-        isrc = str(item.get("isrc") or "").strip() or None
-        album = str(item.get("album") or "").strip() or None
+        if not isinstance(item, dict):
+            completed += 1
+            emit_col("collection_progress", "running")
+            continue
+
+        validated = _validate_and_normalize_track_url(str(item.get("url") or ""))
+        if not validated:
+            completed += 1
+            emit_col("collection_progress", "running")
+            continue
+
+        source, url = validated
+        verified = _get_verified_track_meta(url)
+        if verified:
+            title = verified["title"]
+            performer = verified["performer"]
+            duration_sec = verified["duration_sec"]
+            cover_url = verified["cover_url"]
+            thumb_url = verified["thumb_url"]
+            isrc = verified["isrc"]
+            album = verified["album"]
+            trusted_for_cache = True
+        else:
+            title = str(item.get("title") or "").strip()[:160]
+            performer = str(item.get("performer") or "Spotify").strip()[:160]
+            duration_sec = _safe_int(item.get("duration_sec"), 0)
+            cover_url = _sanitize_cover_url(item.get("cover_url"))
+            thumb_url = _sanitize_cover_url(item.get("thumb_url")) or cover_url
+            isrc = str(item.get("isrc") or "").strip()[:32] or None
+            album = str(item.get("album") or "").strip()[:160] or None
+            trusted_for_cache = False
 
         if not url or not title or find_blacklisted_artist(performer):
             completed += 1
@@ -801,30 +1015,84 @@ async def _run_collection_import_job(
 
             # 2. Скачивание нового трека под семафором (по 1 треку, без перегрузки B1s)
             async with DOWNLOAD_SEMAPHORE:
-                if (not cover_url or not isrc) and parse_spotify_url(url):
+                async with aiosqlite.connect(DB_PATH) as conn:
+                    cached_fid = await find_cached_track(conn, url, f"{performer} - {title}", exact_only=True)
+                    if cached_fid:
+                        await _add_track_to_user_library(
+                            conn,
+                            user_id,
+                            cached_fid,
+                            title,
+                            performer,
+                            playlist_id=playlist_id,
+                            in_all=(playlist_id is None),
+                        )
+                        await conn.commit()
+                        added += 1
+                        completed += 1
+                        notify_user_playlist_updated(user_id, action="added", file_id=cached_fid)
+                        emit_col("collection_progress", "running")
+                        continue
+
+                if source in ("spotify", "deezer") and (not trusted_for_cache or not cover_url or not isrc):
                     try:
                         sp_meta = await asyncio.to_thread(inspect_spotify_metadata_sync, url)
                         if sp_meta and sp_meta.get("type") == "track":
-                            cover_url = sp_meta.get("cover_url") or cover_url
-                            thumb_url = sp_meta.get("thumb_url") or thumb_url or cover_url
+                            if not trusted_for_cache:
+                                title = str(sp_meta.get("title") or title).strip()[:160]
+                                performer = str(sp_meta.get("performer") or performer).strip()[:160]
+                                duration_sec = _safe_int(sp_meta.get("duration_sec"), duration_sec)
+                                trusted_for_cache = True
+                            cover_url = _sanitize_cover_url(sp_meta.get("cover_url")) or cover_url
+                            thumb_url = _sanitize_cover_url(sp_meta.get("thumb_url")) or thumb_url or cover_url
                             isrc = sp_meta.get("isrc") or isrc
                             album = sp_meta.get("album") or album
                     except Exception:
                         pass
+                elif source in ("youtube", "soundcloud") and not trusted_for_cache:
+                    try:
+                        ext_meta = await asyncio.to_thread(inspect_direct_url_sync, url, cookies_path)
+                        if ext_meta and not ext_meta.get("is_live"):
+                            title = str(ext_meta.get("title") or title).strip()[:160]
+                            performer = str(ext_meta.get("performer") or performer).strip()[:160]
+                            duration_sec = _safe_int(ext_meta.get("duration_sec"), duration_sec)
+                            cover_url = _sanitize_cover_url(ext_meta.get("cover_url")) or cover_url
+                            thumb_url = cover_url or thumb_url
+                            trusted_for_cache = True
+                    except Exception:
+                        pass
+
+                if find_blacklisted_artist(performer):
+                    completed += 1
+                    emit_col("collection_progress", "running")
+                    continue
+
                 with tempfile.TemporaryDirectory() as temp_dir:
+                    if source in ("youtube", "soundcloud"):
+                        dl_coro = asyncio.to_thread(
+                            download_direct_url_sync,
+                            url,
+                            temp_dir,
+                            title,
+                            performer,
+                            cookies_path,
+                            None,
+                        )
+                    else:
+                        dl_coro = asyncio.to_thread(
+                            download_track_fast_sync,
+                            title,
+                            performer,
+                            temp_dir,
+                            duration_sec or None,
+                            cookies_path,
+                            None,
+                            isrc,
+                            album,
+                        )
                     audio_path, cover_bytes, thumb_bytes = await asyncio.wait_for(
                         asyncio.gather(
-                            asyncio.to_thread(
-                                download_track_fast_sync,
-                                title,
-                                performer,
-                                temp_dir,
-                                duration_sec or None,
-                                cookies_path,
-                                None,
-                                isrc,
-                                album,
-                            ),
+                            dl_coro,
                             download_cover_bytes(cover_url),
                             download_cover_bytes(thumb_url),
                         ),
@@ -844,16 +1112,21 @@ async def _run_collection_import_job(
                     upload_chat_id = STORAGE_CHAT_ID or user_id
                     should_delete_msg = STORAGE_CHAT_ID is None
 
-                    sent_msg = await bot_instance.send_audio(
-                        chat_id=upload_chat_id,
-                        audio=FSInputFile(audio_path),
-                        title=title,
-                        performer=performer,
-                        duration=duration_sec or None,
-                        thumbnail=thumbnail,
-                        disable_notification=True,
-                    )
-                    lufs = await lufs_task
+                    try:
+                        sent_msg = await bot_instance.send_audio(
+                            chat_id=upload_chat_id,
+                            audio=FSInputFile(audio_path),
+                            title=title,
+                            performer=performer,
+                            duration=duration_sec or None,
+                            thumbnail=thumbnail,
+                            disable_notification=True,
+                        )
+                        lufs = await lufs_task
+                    except Exception:
+                        lufs_task.cancel()
+                        await asyncio.gather(lufs_task, return_exceptions=True)
+                        raise
 
                     if should_delete_msg:
                         try:
@@ -869,10 +1142,11 @@ async def _run_collection_import_job(
                         save_cover_to_cache(file_id, cover_bytes or thumb_bytes)
 
                     async with aiosqlite.connect(DB_PATH) as conn:
-                        await conn.execute(
-                            "INSERT OR REPLACE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
-                            (url, file_id, saved_title, saved_perf),
-                        )
+                        if trusted_for_cache:
+                            await conn.execute(
+                                "INSERT OR IGNORE INTO tracks (url, file_id, title, performer) VALUES (?, ?, ?, ?)",
+                                (url, file_id, saved_title, saved_perf),
+                            )
                         if lufs is not None:
                             await conn.execute(
                                 "INSERT OR REPLACE INTO track_audio_meta (file_id, loudness_lufs) VALUES (?, ?)",
@@ -921,6 +1195,8 @@ async def discover_import_collection(request: web.Request):
         body = await request.json()
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"error": "Invalid JSON body"}, status=400)
 
     mode = str(body.get("mode") or "all").strip().lower()
     raw_title = str(body.get("title") or "Spotify Playlist").strip()
@@ -928,14 +1204,39 @@ async def discover_import_collection(request: web.Request):
     if not isinstance(tracks, list) or len(tracks) == 0:
         return web.json_response({"error": "Track list is empty"}, status=400)
 
-    tracks = tracks[:MAX_COLLECTION_TRACKS]
+    valid_tracks: list[dict] = []
+    for tr in tracks[:MAX_COLLECTION_TRACKS]:
+        if not isinstance(tr, dict):
+            continue
+        validated = _validate_and_normalize_track_url(str(tr.get("url") or ""))
+        if not validated:
+            continue
+        src, canon_url = validated
+        verified = _get_verified_track_meta(canon_url)
+        if verified:
+            valid_tracks.append(verified)
+        else:
+            t_title = str(tr.get("title") or "").strip()[:160]
+            if not t_title:
+                continue
+            valid_tracks.append({
+                "url": canon_url,
+                "source": src,
+                "title": t_title,
+                "performer": str(tr.get("performer") or "Spotify").strip()[:160],
+                "duration_sec": _safe_int(tr.get("duration_sec"), 0),
+                "cover_url": _sanitize_cover_url(tr.get("cover_url")),
+                "thumb_url": _sanitize_cover_url(tr.get("thumb_url")) or _sanitize_cover_url(tr.get("cover_url")),
+                "isrc": str(tr.get("isrc") or "").strip()[:32] or None,
+                "album": str(tr.get("album") or "").strip()[:160] or None,
+            })
+
+    if not valid_tracks:
+        return web.json_response({"error": "No valid tracks to import"}, status=400)
+
+    tracks = valid_tracks
     playlist_id: Optional[int] = None
-    raw_pl_id = body.get("playlist_id")
-    requested_pl_id = (
-        int(raw_pl_id)
-        if isinstance(raw_pl_id, int) or (isinstance(raw_pl_id, str) and raw_pl_id.isdigit())
-        else None
-    )
+    requested_pl_id = _safe_playlist_id(body.get("playlist_id"))
 
     if mode == "existing_playlist":
         if requested_pl_id is None:
