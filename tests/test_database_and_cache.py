@@ -143,6 +143,41 @@ class DatabaseAndCacheTests(unittest.IsolatedAsyncioTestCase):
             )
         cache_mod._blacklist_cache = (None, None)
 
+    def test_build_zip_parts_stored_dedup_and_split(self):
+        import zipfile
+        from bot.handlers.downloads import _build_zip_parts_sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d1 = os.path.join(tmp, "t_0")
+            d2 = os.path.join(tmp, "t_1")
+            d3 = os.path.join(tmp, "t_2")
+            for d in (d1, d2, d3):
+                os.makedirs(d)
+
+            f1 = os.path.join(d1, "Track.m4a")
+            f2 = os.path.join(d2, "Track.m4a")
+            f3 = os.path.join(d3, "Other.m4a")
+            with open(f1, "wb") as fh:
+                fh.write(b"a" * 600)
+            with open(f2, "wb") as fh:
+                fh.write(b"b" * 600)
+            with open(f3, "wb") as fh:
+                fh.write(b"c" * 700)
+
+            # Part 1 fits f1 + f2 (1200 <= 1500) with deduplicated arcnames; f3 rolls into Part 2
+            parts = _build_zip_parts_sync([f1, f2, f3], tmp, max_zip_size=1500)
+            self.assertEqual(len(parts), 2)
+
+            with zipfile.ZipFile(parts[0], "r") as z1:
+                infos = z1.infolist()
+                self.assertEqual([i.filename for i in infos], ["Track.m4a", "Track (2).m4a"])
+                self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in infos))
+
+            with zipfile.ZipFile(parts[1], "r") as z2:
+                infos = z2.infolist()
+                self.assertEqual([i.filename for i in infos], ["Other.m4a"])
+                self.assertEqual(infos[0].compress_type, zipfile.ZIP_STORED)
+
 
 if __name__ == "__main__":
     unittest.main()

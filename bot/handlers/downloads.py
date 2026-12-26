@@ -51,6 +51,65 @@ COLLECTION_FAILED_TTL = 7200  # 2 часа не перекачивать нен�
 _collection_failed_cache: dict[tuple[int, str], tuple[set[str], float]] = {}
 
 
+def _build_zip_parts_sync(
+    safe_files: list[str],
+    temp_dir: str,
+    max_zip_size: int = 45 * 1024 * 1024,
+) -> list[str]:
+    """
+    Упаковывает аудиофайлы в один или несколько ZIP-архивов (ZIP_STORED — без траты CPU на
+    бессмысленное сжатие уже сжатых m4a/mp3) с дедупликацией имён и гарантированным закрытием FD.
+    """
+    if not safe_files:
+        return []
+
+    zip_parts: list[str] = []
+    zip_index = 1
+    current_zip_size = 0
+    seen_names: set[str] = set()
+    current_zip_name = os.path.join(temp_dir, f"Playlist_part{zip_index}.zip")
+    zipf = zipfile.ZipFile(current_zip_name, "w", zipfile.ZIP_STORED)
+
+    try:
+        for f_path in safe_files:
+            file_size = os.path.getsize(f_path)
+
+            if current_zip_size + file_size > max_zip_size and current_zip_size > 0:
+                zipf.close()
+                zip_parts.append(current_zip_name)
+
+                zip_index += 1
+                current_zip_name = os.path.join(temp_dir, f"Playlist_part{zip_index}.zip")
+                zipf = zipfile.ZipFile(current_zip_name, "w", zipfile.ZIP_STORED)
+                current_zip_size = 0
+                seen_names.clear()
+
+            base = os.path.basename(f_path)
+            arcname = base
+            if arcname.lower() in seen_names:
+                stem, ext = os.path.splitext(base)
+                suffix = 2
+                while f"{stem} ({suffix}){ext}".lower() in seen_names:
+                    suffix += 1
+                arcname = f"{stem} ({suffix}){ext}"
+            seen_names.add(arcname.lower())
+
+            zipf.write(f_path, arcname)
+            current_zip_size += file_size
+    finally:
+        zipf.close()
+
+    if current_zip_size > 0:
+        zip_parts.append(current_zip_name)
+    elif os.path.exists(current_zip_name):
+        try:
+            os.remove(current_zip_name)
+        except OSError:
+            pass
+
+    return zip_parts
+
+
 def _get_failed_collection_ids(user_id: int, collection_key: str) -> set[str]:
     entry = _collection_failed_cache.get((user_id, collection_key))
     if not entry:
@@ -597,32 +656,7 @@ async def process_and_send_download(
                     else:
                         await status_msg.edit_text(f"🚀 Упаковываем плейлист ({len(safe_files)} треков) в ZIP-архивы...")
 
-                        MAX_ZIP_SIZE = 45 * 1024 * 1024
-                        zip_index = 1
-                        current_zip_size = 0
-                        zip_parts = []
-
-                        current_zip_name = os.path.join(temp_dir, f"Playlist_part{zip_index}.zip")
-                        zipf = zipfile.ZipFile(current_zip_name, "w", zipfile.ZIP_DEFLATED)
-
-                        for f_path in safe_files:
-                            file_size = os.path.getsize(f_path)
-
-                            if current_zip_size + file_size > MAX_ZIP_SIZE and current_zip_size > 0:
-                                zipf.close()
-                                zip_parts.append(current_zip_name)
-
-                                zip_index += 1
-                                current_zip_name = os.path.join(temp_dir, f"Playlist_part{zip_index}.zip")
-                                zipf = zipfile.ZipFile(current_zip_name, "w", zipfile.ZIP_DEFLATED)
-                                current_zip_size = 0
-
-                            zipf.write(f_path, os.path.basename(f_path))
-                            current_zip_size += file_size
-
-                        zipf.close()
-                        if current_zip_size > 0:
-                            zip_parts.append(current_zip_name)
+                        zip_parts = await asyncio.to_thread(_build_zip_parts_sync, safe_files, temp_dir)
 
                         for idx, part_name in enumerate(zip_parts, 1):
                             cap = (
