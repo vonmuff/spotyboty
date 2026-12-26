@@ -314,7 +314,16 @@ def _ensure_telegram_compatible_audio(file_path: str, temp_dir: str) -> str:
         "-movflags", "+faststart",
         out_path,
     ]
-    proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg transcode timed out for %s", os.path.basename(file_path))
+        if os.path.exists(out_path):
+            try:
+                os.unlink(out_path)
+            except OSError:
+                pass
+        return file_path
     if proc.returncode == 0 and os.path.isfile(out_path):
         try:
             os.unlink(file_path)

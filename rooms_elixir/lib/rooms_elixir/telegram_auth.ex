@@ -57,14 +57,21 @@ defmodule RoomsElixir.TelegramAuth do
             :crypto.hash(:sha256, "media:" <> bot_token)
             |> Base.encode16(case: :lower)
 
-          payload = "pwa:session:#{uid}:#{exp}"
+          received_low = String.downcase(received_sig)
 
-          expected_sig =
-            :crypto.mac(:hmac, :sha256, media_sign_key, payload)
-            |> Base.encode16(case: :lower)
-            |> binary_part(0, 32)
+          valid? =
+            Enum.any?(["ws", "session"], fn purpose ->
+              payload = "pwa:#{purpose}:#{uid}:#{exp}"
 
-          if Plug.Crypto.secure_compare(String.downcase(received_sig), expected_sig) do
+              expected_sig =
+                :crypto.mac(:hmac, :sha256, media_sign_key, payload)
+                |> Base.encode16(case: :lower)
+                |> binary_part(0, 32)
+
+              Plug.Crypto.secure_compare(received_low, expected_sig)
+            end)
+
+          if valid? do
             {:ok, %{user_id: uid, name: "PWA", username: ""}}
           else
             {:error, :invalid_signature}

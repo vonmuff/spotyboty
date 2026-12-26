@@ -135,7 +135,7 @@ async def cmd_fixcovers(message: types.Message):
             if not playlists:
                 await message.answer("У тебя пока нет пользовательских плейлистов.")
                 return
-            lines = [f"• <code>{pid}</code> — {name} ({cnt} треков)" for pid, name, cnt in playlists]
+            lines = [f"• <code>{pid}</code> — {html.escape(name or '')} ({cnt} треков)" for pid, name, cnt in playlists]
             await message.answer(
                 "🖼 <b>Обновление обложек плейлиста</b>\n\n"
                 "Укажи ID или название плейлиста:\n"
@@ -154,7 +154,10 @@ async def cmd_fixcovers(message: types.Message):
             target_pl = next((p for p in playlists if low in (p[1] or "").lower()), None)
 
         if target_pl is None:
-            await message.answer(f"❌ Плейлист «{arg}» не найден. Вызови <code>/fixcovers</code> без аргументов, чтобы увидеть список.", parse_mode="HTML")
+            await message.answer(
+                f"❌ Плейлист «{html.escape(arg)}» не найден. Вызови <code>/fixcovers</code> без аргументов, чтобы увидеть список.",
+                parse_mode="HTML",
+            )
             return
 
         pl_id, pl_name, _ = target_pl
@@ -229,7 +232,7 @@ async def cmd_fixcovers(message: types.Message):
                     pass
 
     await status_msg.edit_text(
-        f"✅ Готово для «{pl_name}»!\n"
+        f"✅ Готово для «{html.escape(pl_name or '')}»!\n"
         f"Обновлено обложек: <b>{updated}</b> из {len(rows)}"
         + (f" (пропущено: {failed})" if failed else "")
         + "\n\nЧтобы увидеть новые обложки в Mini App, перезапусти приложение или очисти кэш обложек.",
@@ -250,7 +253,7 @@ async def cmd_backup(message: types.Message):
         await run_and_send_backup(message.bot, chat_id=message.chat.id, silent=False)
         await status_msg.delete()
     except Exception as e:
-        await status_msg.edit_text(f"❌ Ошибка бэкапа: <code>{e}</code>", parse_mode="HTML")
+        await status_msg.edit_text(f"❌ Ошибка бэкапа: <code>{html.escape(str(e))}</code>", parse_mode="HTML")
 
 
 async def _find_cached_rows_by_audio(

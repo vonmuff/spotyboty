@@ -41,7 +41,7 @@ class ThrottlingMiddleware(BaseMiddleware):
                 detail=(event.text or "")[:80],
             )
 
-        if not event.text or event.text.startswith("/") or event.text in MENU_BUTTONS:
+        if not event.from_user or not event.text or event.text.startswith("/") or event.text in MENU_BUTTONS:
             return await handler(event, data)
 
         user_id = event.from_user.id

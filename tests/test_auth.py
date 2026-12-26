@@ -22,6 +22,9 @@ class AuthAndTokenTests(unittest.TestCase):
         token = sign_pwa_token(user_id=123456, ttl_sec=600, purpose="session")
         self.assertEqual(verify_pwa_token(token, purpose="session"), 123456)
         self.assertIsNone(verify_pwa_token(token, purpose="login"))
+        ws_token = sign_pwa_token(user_id=123456, ttl_sec=600, purpose="ws")
+        self.assertEqual(verify_pwa_token(ws_token, purpose="ws"), 123456)
+        self.assertIsNone(verify_pwa_token(ws_token, purpose="session"))
 
     def test_pwa_token_rejects_expired_and_tampered(self):
         expired = sign_pwa_token(user_id=123456, ttl_sec=-10, purpose="session")

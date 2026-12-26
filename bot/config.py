@@ -3,12 +3,12 @@ import hashlib
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 DATA_DIR = os.getenv("DATA_DIR", BASE_DIR)
 LISTS_DIR = os.path.join(BASE_DIR, "lists")
 WEB_STATIC_DIR = os.path.join(BASE_DIR, "web", "static")
 os.makedirs(DATA_DIR, exist_ok=True)
-
-load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", 0))

@@ -327,15 +327,20 @@ async def process_and_send_download(
                         )
                         t_upload_start = time.time()
                         lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, fast_file))
-                        sent_msg = await target_message.answer_audio(
-                            audio=FSInputFile(fast_file),
-                            title=meta["title"],
-                            performer=meta["performer"],
-                            duration=meta.get("duration_sec") or None,
-                            thumbnail=thumbnail,
-                            caption=f"⏱ Загружено за {download_time} сек.",
-                        )
-                        lufs = await lufs_task
+                        try:
+                            sent_msg = await target_message.answer_audio(
+                                audio=FSInputFile(fast_file),
+                                title=meta["title"],
+                                performer=meta["performer"],
+                                duration=meta.get("duration_sec") or None,
+                                thumbnail=thumbnail,
+                                caption=f"⏱ Загружено за {download_time} сек.",
+                            )
+                            lufs = await lufs_task
+                        except Exception:
+                            lufs_task.cancel()
+                            await asyncio.gather(lufs_task, return_exceptions=True)
+                            raise
                         logger.info(
                             "Fast upload timing [%s - %s]: upload=%.2fs total=%.2fs lufs=%s",
                             meta["performer"],
@@ -619,15 +624,20 @@ async def process_and_send_download(
                         )
 
                         lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, file_path))
-                        sent_msg = await target_message.answer_audio(
-                            audio=FSInputFile(file_path),
-                            title=title,
-                            performer=performer,
-                            duration=(meta.get("duration_sec") or None) if meta else None,
-                            thumbnail=thumbnail,
-                            caption=f"⏱ Загружено с нуля за {download_time} сек.",
-                        )
-                        lufs = await lufs_task
+                        try:
+                            sent_msg = await target_message.answer_audio(
+                                audio=FSInputFile(file_path),
+                                title=title,
+                                performer=performer,
+                                duration=(meta.get("duration_sec") or None) if meta else None,
+                                thumbnail=thumbnail,
+                                caption=f"⏱ Загружено с нуля за {download_time} сек.",
+                            )
+                            lufs = await lufs_task
+                        except Exception:
+                            lufs_task.cancel()
+                            await asyncio.gather(lufs_task, return_exceptions=True)
+                            raise
                         file_id = sent_msg.audio.file_id
                         saved_title = sent_msg.audio.title or title
                         saved_perf = sent_msg.audio.performer or performer
@@ -898,15 +908,20 @@ async def process_direct_url_download(
             )
 
             lufs_task = asyncio.create_task(asyncio.to_thread(measure_loudness_lufs_sync, file_path))
-            sent_msg = await target_message.answer_audio(
-                audio=FSInputFile(file_path),
-                title=title,
-                performer=performer,
-                duration=duration_sec or None,
-                thumbnail=thumbnail,
-                caption=f"⏱ Загружено с {label} за {download_time} сек.",
-            )
-            lufs = await lufs_task
+            try:
+                sent_msg = await target_message.answer_audio(
+                    audio=FSInputFile(file_path),
+                    title=title,
+                    performer=performer,
+                    duration=duration_sec or None,
+                    thumbnail=thumbnail,
+                    caption=f"⏱ Загружено с {label} за {download_time} сек.",
+                )
+                lufs = await lufs_task
+            except Exception:
+                lufs_task.cancel()
+                await asyncio.gather(lufs_task, return_exceptions=True)
+                raise
             file_id = sent_msg.audio.file_id
             saved_title = sent_msg.audio.title or title
             saved_perf = sent_msg.audio.performer or performer

@@ -1612,7 +1612,7 @@ async def get_room_config(request):
     return web.json_response({
         "bot_username": _bot_username_cache or "",
         "ws_path": "/ws/rooms/websocket",
-        "ws_token": sign_pwa_token(user_id, ttl_sec=24 * 3600, purpose="session"),
+        "ws_token": sign_pwa_token(user_id, ttl_sec=24 * 3600, purpose="ws"),
     })
 
 

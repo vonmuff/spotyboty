@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import unicodedata
 from typing import Optional
 
@@ -196,16 +197,25 @@ def optimize_cover_bytes(raw_bytes: bytes, max_dim: int = COVER_MAX_DIM, quality
 def write_optimized_cover(cover_path: str, raw_bytes: bytes) -> None:
     """Атомарно записывает оптимизированную обложку в кэш."""
     data = optimize_cover_bytes(raw_bytes)
-    tmp_path = f"{cover_path}.tmp.{os.getpid()}"
-    with open(tmp_path, "wb") as f:
-        f.write(data)
-    os.replace(tmp_path, cover_path)
+    tmp_path = f"{cover_path}.tmp.{os.getpid()}.{threading.get_ident()}"
+    try:
+        with open(tmp_path, "wb") as f:
+            f.write(data)
+        os.replace(tmp_path, cover_path)
+    except OSError:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def optimize_existing_cover_file(cover_path: str) -> None:
     """Однократно сжимает уже существующую тяжёлую обложку (>45 КБ) прямо на диске."""
     if PILImage is None:
         return
+    tmp_path = f"{cover_path}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
         if os.path.getsize(cover_path) <= COVER_RECOMPRESS_THRESHOLD:
             return
@@ -213,12 +223,15 @@ def optimize_existing_cover_file(cover_path: str) -> None:
             raw = f.read()
         optimized = optimize_cover_bytes(raw)
         if optimized and len(optimized) < len(raw):
-            tmp_path = f"{cover_path}.tmp.{os.getpid()}"
             with open(tmp_path, "wb") as f:
                 f.write(optimized)
             os.replace(tmp_path, cover_path)
     except OSError:
-        pass
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def get_cover_path(file_id: str) -> str:
@@ -237,12 +250,17 @@ def alias_cached_cover(src_file_id: str, dst_file_id: str) -> bool:
     src_path = get_cover_path(src_file_id)
     if not os.path.isfile(src_path) or os.path.getsize(src_path) == 0:
         return False
+    tmp_path = f"{dst_path}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
-        tmp_path = f"{dst_path}.tmp.{os.getpid()}"
         shutil.copy2(src_path, tmp_path)
         os.replace(tmp_path, dst_path)
         return True
     except OSError:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
         return False
 
 
