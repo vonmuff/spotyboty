@@ -148,10 +148,13 @@ func (s *MediaServer) getTelegramFilePath(ctx context.Context, fileID string, fo
 		flightKey = fileID + ":refresh"
 	}
 
-	val, err, _ := s.tgPathFlight.Do(flightKey, func() (any, error) {
+	ch := s.tgPathFlight.DoChan(flightKey, func() (any, error) {
+		workCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
 		apiURL := fmt.Sprintf("https://api.telegram.org/bot%s/getFile?file_id=%s",
 			s.botToken, url.QueryEscape(fileID))
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+		req, err := http.NewRequestWithContext(workCtx, http.MethodGet, apiURL, nil)
 		if err != nil {
 			return "", err
 		}
@@ -185,10 +188,15 @@ func (s *MediaServer) getTelegramFilePath(ctx context.Context, fileID string, fo
 		s.tgPathMu.Unlock()
 		return parsed.Result.FilePath, nil
 	})
-	if err != nil {
-		return "", err
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return "", res.Err
+		}
+		return res.Val.(string), nil
 	}
-	return val.(string), nil
 }
 
 func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (string, error) {
@@ -198,7 +206,7 @@ func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (str
 	}
 
 	s.cacheMisses.Add(1)
-	val, err, _ := s.audioFlight.Do(fileID, func() (any, error) {
+	ch := s.audioFlight.DoChan(fileID, func() (any, error) {
 		// Double-check cache in case another goroutine just finished
 		if p, ok := s.audioCache.Get(fileID); ok {
 			return p, nil
@@ -229,7 +237,10 @@ func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (str
 				return "", err
 			}
 			tgURL = fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", s.botToken, filePath)
-			req, _ = http.NewRequestWithContext(dlCtx, http.MethodGet, tgURL, nil)
+			req, err = http.NewRequestWithContext(dlCtx, http.MethodGet, tgURL, nil)
+			if err != nil {
+				return "", err
+			}
 			resp, err = s.httpClient.Do(req)
 			if err != nil {
 				return "", err
@@ -248,10 +259,15 @@ func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (str
 		go s.warmTrackAnalysis(fileID)
 		return cachedPath, nil
 	})
-	if err != nil {
-		return "", err
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return "", res.Err
+		}
+		return res.Val.(string), nil
 	}
-	return val.(string), nil
 }
 
 func (s *MediaServer) handleStream(w http.ResponseWriter, r *http.Request) {

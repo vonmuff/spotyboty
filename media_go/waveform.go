@@ -231,12 +231,15 @@ func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) (
 		return data, nil
 	}
 
-	v, err, _ := s.waveformFlight.Do(fileID, func() (any, error) {
+	ch := s.waveformFlight.DoChan(fileID, func() (any, error) {
 		if data, err := os.ReadFile(cachePath); err == nil && isValidWaveformCache(data) {
 			return data, nil
 		}
 
-		audioPath, err := s.ensureAudioCached(ctx, fileID)
+		workCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		audioPath, err := s.ensureAudioCached(workCtx, fileID)
 		if err != nil {
 			return nil, err
 		}
@@ -244,11 +247,11 @@ func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) (
 		select {
 		case s.waveformSem <- struct{}{}:
 			defer func() { <-s.waveformSem }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-workCtx.Done():
+			return nil, workCtx.Err()
 		}
 
-		peaks, lufs, err := extractAudioAnalysis(ctx, audioPath, WaveformBars)
+		peaks, lufs, err := extractAudioAnalysis(workCtx, audioPath, WaveformBars)
 		if err != nil {
 			return nil, err
 		}
@@ -263,12 +266,19 @@ func (s *MediaServer) getOrComputeWaveform(ctx context.Context, fileID string) (
 
 		tmpPath := cachePath + ".tmp"
 		if err := os.WriteFile(tmpPath, encoded, 0o644); err == nil {
-			_ = os.Rename(tmpPath, cachePath)
+			if err := os.Rename(tmpPath, cachePath); err != nil {
+				_ = os.Remove(tmpPath)
+			}
 		}
 		return encoded, nil
 	})
-	if err != nil {
-		return nil, err
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.([]byte), nil
 	}
-	return v.([]byte), nil
 }

@@ -5,10 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -172,5 +176,81 @@ func TestResolveFileIDAfterRowidReuse(t *testing.T) {
 	fid2, ok := srv.resolveFileID(context.Background(), req2)
 	if !ok || fid2 != "fid_new" {
 		t.Fatalf("expected fid_new after rowid reuse, got %q (ok=%v)", fid2, ok)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestSingleflightFirstClientCancelDoesNotBreakSecond(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "tracks_cache.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	_ = db.Close()
+
+	srv, err := NewMediaServer("123456:TEST", dir, "http://127.0.0.1:8080", 64)
+	if err != nil {
+		t.Fatalf("NewMediaServer: %v", err)
+	}
+	defer srv.db.Close()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	srv.httpClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			body := `{"ok":true,"result":{"file_path":"music/test.mp3"}}`
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	err1Ch := make(chan error, 1)
+	go func() {
+		_, err := srv.getTelegramFilePath(ctx1, "fid_shared", false)
+		err1Ch <- err
+	}()
+
+	<-started
+
+	res2Ch := make(chan string, 1)
+	err2Ch := make(chan error, 1)
+	go func() {
+		p, err := srv.getTelegramFilePath(context.Background(), "fid_shared", false)
+		res2Ch <- p
+		err2Ch <- err
+	}()
+
+	// Give client 2 a moment to join the in-flight singleflight group
+	time.Sleep(25 * time.Millisecond)
+
+	// Cancel client 1 — it must return context.Canceled immediately without killing the upstream call
+	cancel1()
+	if err := <-err1Ch; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for client 1, got %v", err)
+	}
+
+	// Release upstream response — client 2 must succeed
+	close(release)
+	if err := <-err2Ch; err != nil {
+		t.Fatalf("expected client 2 to succeed, got %v", err)
+	}
+	if p := <-res2Ch; p != "music/test.mp3" {
+		t.Fatalf("expected music/test.mp3, got %q", p)
 	}
 }

@@ -87,34 +87,42 @@ func (s *MediaServer) getOrCreateCoverThumb(ctx context.Context, fileID, origPat
 	}
 
 	flightKey := fmt.Sprintf("%s:%d:%s", hash, size, ext)
-	v, err, _ := s.thumbFlight.Do(flightKey, func() (any, error) {
+	ch := s.thumbFlight.DoChan(flightKey, func() (any, error) {
 		if info, err := os.Stat(dstPath); err == nil && !info.IsDir() && info.Size() > 0 {
 			return [2]string{dstPath, ct}, nil
 		}
 
+		workCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
 		select {
 		case s.thumbSem <- struct{}{}:
 			defer func() { <-s.thumbSem }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-workCtx.Done():
+			return nil, workCtx.Err()
 		}
 
-		if err := generateCoverThumb(ctx, origPath, dstPath, size, wantWebP); err == nil {
+		if err := generateCoverThumb(workCtx, origPath, dstPath, size, wantWebP); err == nil {
 			return [2]string{dstPath, ct}, nil
 		}
 
 		// Fallback to JPEG thumbnail if libwebp is unavailable
 		if wantWebP {
 			jpgPath := filepath.Join(s.thumbsDir, fmt.Sprintf("%s_%d.jpg", hash, size))
-			if err := generateCoverThumb(ctx, origPath, jpgPath, size, false); err == nil {
+			if err := generateCoverThumb(workCtx, origPath, jpgPath, size, false); err == nil {
 				return [2]string{jpgPath, "image/jpeg"}, nil
 			}
 		}
 		return nil, fmt.Errorf("thumbnail generation failed")
 	})
-	if err != nil {
+	select {
+	case <-ctx.Done():
 		return "", "", false
+	case res := <-ch:
+		if res.Err != nil {
+			return "", "", false
+		}
+		pair := res.Val.([2]string)
+		return pair[0], pair[1], true
 	}
-	pair := v.([2]string)
-	return pair[0], pair[1], true
 }
