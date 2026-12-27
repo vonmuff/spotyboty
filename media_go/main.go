@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -56,7 +57,7 @@ type MediaServer struct {
 
 func NewMediaServer(botToken, dataDir, pythonUpstream string, maxCacheMB int64) (*MediaServer, error) {
 	dbPath := filepath.Join(dataDir, "tracks_cache.db")
-	dsn := fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000", dbPath)
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", dbPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -120,7 +121,13 @@ func (s *MediaServer) resolveFileID(ctx context.Context, r *http.Request) (strin
 
 	var dbFileID string
 	err = s.db.QueryRowContext(ctx, "SELECT file_id FROM playlist WHERE rowid = ?", rowid).Scan(&dbFileID)
-	if err != nil || dbFileID == "" {
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("resolveFileID sqlite error (rowid=%d): %v", rowid, err)
+		}
+		return "", false
+	}
+	if dbFileID == "" {
 		return "", false
 	}
 	return dbFileID, true

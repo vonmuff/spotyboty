@@ -141,6 +141,15 @@ func TestResolveFileIDAfterRowidReuse(t *testing.T) {
 	}
 	defer srv.db.Close()
 
+	// Verify modernc.org/sqlite actually applied busy_timeout=5000 via _pragma
+	var busyTimeout int
+	if err := srv.db.QueryRow(`PRAGMA busy_timeout`).Scan(&busyTimeout); err != nil {
+		t.Fatalf("PRAGMA busy_timeout: %v", err)
+	}
+	if busyTimeout != 5000 {
+		t.Fatalf("expected busy_timeout=5000, got %d", busyTimeout)
+	}
+
 	exp := nowUnix() + 3600
 	sig := SignMediaToken(srv.signKey, "1", exp)
 	reqURL := fmt.Sprintf("/api/stream?id=1&exp=%d&sig=%s", exp, sig)
