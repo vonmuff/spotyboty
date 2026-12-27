@@ -9,24 +9,43 @@ defmodule RoomsElixirWeb.RoomChannel do
   def join("room:" <> room_id, _params, socket) do
     if Regex.match?(@room_id_regex, room_id) do
       user = socket.assigns.user
-      {:ok, _pid} = RoomServer.ensure_started(room_id, user.user_id)
-      RoomServer.member_joined(room_id, user.user_id)
-      state = RoomServer.get_state(room_id)
 
-      socket = assign(socket, :room_id, room_id)
-      send(self(), :after_join)
+      case join_room_with_retry(room_id, user.user_id, self(), 2) do
+        {:ok, state} ->
+          socket = assign(socket, :room_id, room_id)
+          send(self(), :after_join)
 
-      {:ok,
-       %{
-         state: state,
-         you: %{
-           user_id: user.user_id,
-           name: user.name,
-           is_host: state.host_id == user.user_id
-         }
-       }, socket}
+          {:ok,
+           %{
+             state: state,
+             you: %{
+               user_id: user.user_id,
+               name: user.name,
+               is_host: state.host_id == user.user_id
+             }
+           }, socket}
+
+        {:error, _reason} ->
+          {:error, %{reason: "room_unavailable"}}
+      end
     else
       {:error, %{reason: "invalid_room_id"}}
+    end
+  end
+
+  defp join_room_with_retry(_room_id, _user_id, _pid, 0), do: {:error, :noproc}
+
+  defp join_room_with_retry(room_id, user_id, pid, attempts) do
+    case RoomServer.ensure_started(room_id, user_id) do
+      {:ok, _server_pid} ->
+        try do
+          RoomServer.join_room(room_id, user_id, pid)
+        catch
+          :exit, _ -> join_room_with_retry(room_id, user_id, pid, attempts - 1)
+        end
+
+      err ->
+        err
     end
   end
 
@@ -117,19 +136,13 @@ defmodule RoomsElixirWeb.RoomChannel do
   end
 
   @impl true
-  def terminate(_reason, socket) do
-    if room_id = socket.assigns[:room_id] do
-      user_id = socket.assigns.user.user_id
+  def handle_in(_event, _params, socket) do
+    {:reply, {:error, %{reason: "invalid_request"}}, socket}
+  end
 
-      remaining =
-        Presence.list("room:" <> room_id)
-        |> Map.keys()
-        |> Enum.map(&String.to_integer/1)
-        |> Enum.reject(&(&1 == user_id))
-
-      RoomServer.member_left(room_id, user_id, remaining)
-    end
-
+  @impl true
+  def terminate(_reason, _socket) do
+    # RoomServer monitors each channel pid directly via Process.monitor/1
     :ok
   end
 end

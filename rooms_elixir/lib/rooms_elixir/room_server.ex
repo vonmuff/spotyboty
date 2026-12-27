@@ -16,7 +16,8 @@ defmodule RoomsElixir.RoomServer do
     is_playing: false,
     position_sec: 0.0,
     updated_at_ms: 0,
-    idle_timer: nil
+    idle_timer: nil,
+    members: %{}
   ]
 
   # ===== Public API =====
@@ -41,6 +42,10 @@ defmodule RoomsElixir.RoomServer do
 
   def active_room_count do
     DynamicSupervisor.count_children(RoomsElixir.RoomSupervisor).active
+  end
+
+  def join_room(room_id, user_id, channel_pid) when is_pid(channel_pid) do
+    GenServer.call(via(room_id), {:join_room, user_id, channel_pid})
   end
 
   def get_state(room_id) do
@@ -75,13 +80,28 @@ defmodule RoomsElixir.RoomServer do
 
   @impl true
   def init({room_id, creator_user_id}) do
+    # Arm initial idle timer so an orphaned RoomServer never leaks if join_room never arrives
+    timer = Process.send_after(self(), :idle_shutdown, @idle_timeout_ms)
+
     state = %__MODULE__{
       room_id: room_id,
       host_id: creator_user_id,
-      updated_at_ms: now_ms()
+      updated_at_ms: now_ms(),
+      idle_timer: timer,
+      members: %{}
     }
 
     {:ok, state}
+  end
+
+  @impl true
+  def handle_call({:join_room, user_id, channel_pid}, _from, state) do
+    ref = Process.monitor(channel_pid)
+    state = cancel_idle_timer(state)
+    members = Map.put(state.members, ref, user_id)
+    host_id = if is_nil(state.host_id), do: user_id, else: state.host_id
+    next_state = %{state | members: members, host_id: host_id}
+    {:reply, {:ok, serialize(next_state)}, next_state}
   end
 
   @impl true
@@ -154,23 +174,50 @@ defmodule RoomsElixir.RoomServer do
 
   @impl true
   def handle_cast({:member_left, user_id, remaining_user_ids}, state) do
+    {:noreply, apply_member_departure(state, user_id, remaining_user_ids)}
+  end
+
+  @impl true
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, state) do
+    case Map.pop(state.members, ref) do
+      {nil, _} ->
+        {:noreply, state}
+
+      {user_id, members} ->
+        remaining_user_ids = members |> Map.values() |> Enum.uniq()
+        next_state = apply_member_departure(%{state | members: members}, user_id, remaining_user_ids)
+        {:noreply, next_state}
+    end
+  end
+
+  @impl true
+  def handle_info(:idle_shutdown, state) do
+    if map_size(state.members) == 0 do
+      {:stop, :normal, state}
+    else
+      {:noreply, %{state | idle_timer: nil}}
+    end
+  end
+
+  # ===== Helpers =====
+
+  defp apply_member_departure(state, user_id, remaining_user_ids) do
     cond do
       remaining_user_ids == [] ->
-        # Pause playback and schedule idle cleanup when nobody is left
+        # Pause playback, release host lock, and schedule idle cleanup when nobody is left
         cur_pos = live_position(state, now_ms())
         timer = Process.send_after(self(), :idle_shutdown, @idle_timeout_ms)
 
-        next_state = %{
+        %{
           cancel_idle_timer(state)
-          | is_playing: false,
+          | host_id: nil,
+            is_playing: false,
             position_sec: cur_pos,
             updated_at_ms: now_ms(),
             idle_timer: timer
         }
 
-        {:noreply, next_state}
-
-      state.host_id == user_id ->
+      state.host_id == user_id and user_id not in remaining_user_ids ->
         new_host = hd(remaining_user_ids)
         next_state = %{state | host_id: new_host}
 
@@ -180,19 +227,12 @@ defmodule RoomsElixir.RoomServer do
           {:room_state_updated, serialize(next_state)}
         )
 
-        {:noreply, next_state}
+        next_state
 
       true ->
-        {:noreply, state}
+        state
     end
   end
-
-  @impl true
-  def handle_info(:idle_shutdown, state) do
-    {:stop, :normal, state}
-  end
-
-  # ===== Helpers =====
 
   defp can_control?(%__MODULE__{control_mode: "all"}, _user_id), do: true
   defp can_control?(%__MODULE__{host_id: host_id}, user_id), do: host_id == user_id
@@ -233,24 +273,35 @@ defmodule RoomsElixir.RoomServer do
 
   defp sanitize_position(_), do: 0.0
 
+  defp safe_text(val, default) when is_binary(val) do
+    if String.trim(val) == "", do: default, else: val
+  end
+
+  defp safe_text(val, _default) when is_number(val), do: to_string(val)
+  defp safe_text(_, default), do: default
+
   defp sanitize_track(%{
          "file_id" => file_id,
-         "title" => title,
-         "performer" => performer,
          "stream_url" => stream_url
        } = raw)
        when is_binary(file_id) and is_binary(stream_url) do
-    cover_url = Map.get(raw, "cover_url", "")
+    cover_url =
+      case Map.get(raw, "cover_url") do
+        nil -> ""
+        val when is_binary(val) -> val
+        _ -> :invalid
+      end
 
-    if String.starts_with?(stream_url, "/api/stream?") and
+    if is_binary(cover_url) and
+         String.starts_with?(stream_url, "/api/stream?") and
          (cover_url == "" or String.starts_with?(cover_url, "/api/cover?")) do
       {:ok,
        %{
          file_id: String.slice(file_id, 0, 200),
-         title: String.slice(to_string(title || "Без названия"), 0, 140),
-         performer: String.slice(to_string(performer || ""), 0, 120),
+         title: String.slice(safe_text(Map.get(raw, "title"), "Без названия"), 0, 140),
+         performer: String.slice(safe_text(Map.get(raw, "performer"), ""), 0, 120),
          stream_url: String.slice(stream_url, 0, 512),
-         cover_url: String.slice(to_string(cover_url), 0, 512)
+         cover_url: String.slice(cover_url, 0, 512)
        }}
     else
       {:error, :invalid_media_url}
