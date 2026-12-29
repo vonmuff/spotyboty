@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +21,7 @@ type DiskLRUCache struct {
 	totalBytes int64
 	fileCount  int
 	lastTouch  map[string]int64
+	evicting   atomic.Bool
 }
 
 type cacheEntry struct {
@@ -74,7 +76,16 @@ func (c *DiskLRUCache) scanInitial() {
 	c.fileCount = count
 	c.mu.Unlock()
 	if total > c.maxBytes && c.maxBytes > 0 {
-		go c.EvictIfNeeded()
+		c.triggerEvict()
+	}
+}
+
+func (c *DiskLRUCache) triggerEvict() {
+	if c.evicting.CompareAndSwap(false, true) {
+		go func() {
+			defer c.evicting.Store(false)
+			c.EvictIfNeeded()
+		}()
 	}
 }
 
@@ -106,6 +117,11 @@ func (c *DiskLRUCache) Get(fileID string) (string, bool) {
 
 // PutFromReader atomically writes r into the cache for fileID and triggers LRU eviction if needed.
 func (c *DiskLRUCache) PutFromReader(fileID string, r io.Reader) (string, int64, error) {
+	return c.PutFromReaderLimit(fileID, r, 0)
+}
+
+// PutFromReaderLimit atomically writes r into the cache, rejecting streams larger than maxFileBytes (>0).
+func (c *DiskLRUCache) PutFromReaderLimit(fileID string, r io.Reader, maxFileBytes int64) (string, int64, error) {
 	finalPath := c.PathFor(fileID)
 	tmpFile, err := os.CreateTemp(c.dir, MD5Hex(fileID)+"-*.tmp")
 	if err != nil {
@@ -120,31 +136,40 @@ func (c *DiskLRUCache) PutFromReader(fileID string, r io.Reader) (string, int64,
 		}
 	}()
 
+	reader := r
+	if maxFileBytes > 0 {
+		reader = io.LimitReader(r, maxFileBytes+1)
+	}
 	buf := make([]byte, 32*1024)
-	n, err := io.CopyBuffer(tmpFile, r, buf)
+	n, err := io.CopyBuffer(tmpFile, reader, buf)
 	if err != nil {
 		return "", 0, err
 	}
 	if n == 0 {
 		return "", 0, fmt.Errorf("empty audio body")
 	}
+	if maxFileBytes > 0 && n > maxFileBytes {
+		return "", 0, fmt.Errorf("audio exceeds max size (%d bytes)", maxFileBytes)
+	}
 	if err := tmpFile.Close(); err != nil {
 		return "", 0, err
 	}
 
+	now := time.Now()
+	_ = os.Chtimes(tmpPath, now, now)
+
+	// Perform stat + rename + accounting atomically under c.mu so EvictIfNeeded cannot double-count
+	c.mu.Lock()
 	var oldSize int64
 	if st, statErr := os.Stat(finalPath); statErr == nil && !st.IsDir() {
 		oldSize = st.Size()
 	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {
+		c.mu.Unlock()
 		return "", 0, err
 	}
 	cleanup = false
 
-	now := time.Now()
-	_ = os.Chtimes(finalPath, now, now)
-
-	c.mu.Lock()
 	if oldSize == 0 {
 		c.fileCount++
 	}
@@ -154,7 +179,7 @@ func (c *DiskLRUCache) PutFromReader(fileID string, r io.Reader) (string, int64,
 	c.mu.Unlock()
 
 	if needEvict {
-		go c.EvictIfNeeded()
+		c.triggerEvict()
 	}
 	return finalPath, n, nil
 }
@@ -173,6 +198,7 @@ func (c *DiskLRUCache) EvictIfNeeded() {
 	}
 	var list []cacheEntry
 	var total int64
+	present := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".mp3") {
 			continue
@@ -181,12 +207,19 @@ func (c *DiskLRUCache) EvictIfNeeded() {
 		if err != nil {
 			continue
 		}
+		full := filepath.Join(c.dir, e.Name())
+		present[full] = struct{}{}
 		list = append(list, cacheEntry{
-			path:    filepath.Join(c.dir, e.Name()),
+			path:    full,
 			size:    info.Size(),
 			modTime: info.ModTime(),
 		})
 		total += info.Size()
+	}
+	for k := range c.lastTouch {
+		if _, ok := present[k]; !ok {
+			delete(c.lastTouch, k)
+		}
 	}
 
 	c.totalBytes = total

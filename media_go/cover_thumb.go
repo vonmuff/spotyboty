@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+var thumbTmpSeq atomic.Uint64
 
 func parseAllowedThumbSize(raw string) int {
 	switch strings.TrimSpace(raw) {
@@ -31,12 +34,11 @@ func generateCoverThumb(ctx context.Context, srcPath, dstPath string, size int, 
 	defer cancel()
 
 	vf := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", size, size, size, size)
-	tmpPath := dstPath + ".tmp"
+	ext := ".jpg"
 	if asWebP {
-		tmpPath += ".webp"
-	} else {
-		tmpPath += ".jpg"
+		ext = ".webp"
 	}
+	tmpPath := fmt.Sprintf("%s.tmp.%d%s", dstPath, thumbTmpSeq.Add(1), ext)
 	defer os.Remove(tmpPath)
 
 	var args []string

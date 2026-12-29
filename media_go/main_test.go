@@ -254,3 +254,36 @@ func TestSingleflightFirstClientCancelDoesNotBreakSecond(t *testing.T) {
 		t.Fatalf("expected music/test.mp3, got %q", p)
 	}
 }
+
+func TestDiskLRUCacheRejectsOversizedAudio(t *testing.T) {
+	dir := t.TempDir()
+	cache, err := NewDiskLRUCache(dir, 10)
+	if err != nil {
+		t.Fatalf("NewDiskLRUCache: %v", err)
+	}
+
+	oversized := bytes.Repeat([]byte("X"), 2048)
+	if _, _, err := cache.PutFromReaderLimit("fid_big", bytes.NewReader(oversized), 1024); err == nil {
+		t.Fatal("expected error for oversized audio stream")
+	}
+	if _, ok := cache.Get("fid_big"); ok {
+		t.Fatal("oversized truncated audio must not be stored in cache")
+	}
+}
+
+func TestTailBufferBoundsStderrAndPreservesLUFS(t *testing.T) {
+	tb := &tailBuffer{max: 128}
+	// Write 10 KB of noisy progress lines, then the final ebur128 summary
+	for i := 0; i < 200; i++ {
+		_, _ = tb.Write([]byte("[Parsed_ebur128_0] t: 10.0  M: -14.0 S: -14.0     I: -14.0 LUFS\n"))
+	}
+	_, _ = tb.Write([]byte("Summary:\n  Integrated loudness:\n    I:         -11.2 LUFS\n"))
+
+	if len(tb.buf) > 128 {
+		t.Fatalf("tailBuffer exceeded max size: %d", len(tb.buf))
+	}
+	lufs := parseIntegratedLUFS(tb.String())
+	if lufs == nil || *lufs != -11.2 {
+		t.Fatalf("expected -11.2 LUFS from tailBuffer, got %v", lufs)
+	}
+}

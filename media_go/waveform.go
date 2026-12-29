@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -163,6 +162,31 @@ func computeWaveformFromPCM(r io.Reader, bars int) ([]int, error) {
 	return peaks, nil
 }
 
+// tailBuffer keeps only the last maxBytes written so long ffmpeg ebur128 logs stay bounded in RAM.
+type tailBuffer struct {
+	max int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if n >= t.max {
+		t.buf = append(t.buf[:0], p[n-t.max:]...)
+		return n, nil
+	}
+	if len(t.buf)+n > t.max {
+		drop := len(t.buf) + n - t.max
+		copy(t.buf, t.buf[drop:])
+		t.buf = t.buf[:len(t.buf)-drop]
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+func (t *tailBuffer) String() string {
+	return string(t.buf)
+}
+
 // extractAudioAnalysis runs a single ffmpeg pass that measures EBU R128 LUFS at native sample rate
 // on stderr while streaming 4 kHz mono s16le PCM to stdout for 64-bar waveform extraction.
 func extractAudioAnalysis(ctx context.Context, audioPath string, bars int) ([]int, *float64, error) {
@@ -180,8 +204,8 @@ func extractAudioAnalysis(ctx context.Context, audioPath string, bars int) ([]in
 		"-f", "s16le",
 		"-",
 	)
-	var stderrBuf bytes.Buffer
-	cmd.Stderr = &stderrBuf
+	stderrBuf := &tailBuffer{max: 16 * 1024}
+	cmd.Stderr = stderrBuf
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -192,11 +216,13 @@ func extractAudioAnalysis(ctx context.Context, audioPath string, bars int) ([]in
 	}
 
 	peaks, readErr := computeWaveformFromPCM(stdout, bars)
-	waitErr := cmd.Wait()
 	if readErr != nil {
+		cancel()
+		_ = stdout.Close()
+		_ = cmd.Wait()
 		return nil, nil, readErr
 	}
-	if waitErr != nil {
+	if waitErr := cmd.Wait(); waitErr != nil {
 		return nil, nil, waitErr
 	}
 	lufs := parseIntegratedLUFS(stderrBuf.String())

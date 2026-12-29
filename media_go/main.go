@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -252,7 +251,7 @@ func (s *MediaServer) ensureAudioCached(ctx context.Context, fileID string) (str
 			return "", fmt.Errorf("telegram cdn status %d", resp.StatusCode)
 		}
 
-		cachedPath, _, err := s.audioCache.PutFromReader(fileID, io.LimitReader(resp.Body, 50*1024*1024))
+		cachedPath, _, err := s.audioCache.PutFromReaderLimit(fileID, resp.Body, 50*1024*1024)
 		if err != nil {
 			return "", err
 		}
